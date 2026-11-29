@@ -206,3 +206,27 @@ it('saves a changed title on blur (K-208)', () => {
   fireEvent.blur(input);
   expect(commands.renameSession).toHaveBeenCalledWith(session.id, 'Mine');
 });
+
+// Mockup v2: Status says "Unknown" with a ring before this page load's
+// auth_ok (the persisted "online" is stale), never Offline/Online.
+describe('session info status before auth_ok', () => {
+  it('Unknown with a ring, then the live presence; this PC "Starting…" with a spinner', () => {
+    useStore.setState({ devices: new Map([['computer', { id: 'computer', name: 'Local Mac', role: 'tentacle', online: false }]]) });
+    const view = open();
+    const status = screen.getByTestId('session-info-status');
+    expect(status).toHaveTextContent('Unknown');
+    expect(status.querySelector('.k-pdot.is-unknown')).not.toBeNull();
+    // Read once ("Unknown"), not "Status unknown … Unknown".
+    expect(status.querySelector('[aria-label="Status unknown"]')).toBeNull();
+    expect(status.querySelector('.k-pdot')).toHaveAttribute('aria-hidden');
+    view.unmount();
+    useStore.getState().setDevices([{ id: 'computer', name: 'Local Mac', role: 'tentacle', online: false }]);
+    const known = open();
+    expect(screen.getByTestId('session-info-status')).toHaveTextContent('Offline');
+    known.unmount();
+    useStore.getState().setThisPCStartingId('computer');
+    open();
+    expect(screen.getByTestId('session-info-status')).toHaveTextContent('Starting…');
+    expect(screen.getByTestId('session-info-status').querySelector('.k-pdot.is-starting .kspinner')).not.toBeNull();
+  });
+});

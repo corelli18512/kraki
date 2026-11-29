@@ -5,6 +5,8 @@ import { useStore } from '../../hooks/useStore';
 import { DevicePanel } from './DevicePanel';
 import { SessionInfoPanel } from './SessionInfoPanel';
 import { availableUpdate } from '../../lib/device-update';
+import { useDevicePresence } from '../../lib/device-presence';
+import { DevicePresenceDot } from '../sessions/DevicePresenceViews';
 import type { DeviceSummary } from '@kraki/protocol';
 
 function useIsDesktop(): boolean {
@@ -102,7 +104,6 @@ export function DeviceGrid() {
             <DeviceButton
               key={d.id}
               device={d}
-              hasGreeting={deviceAgents.has(d.id)}
               isSelected={effectiveDeviceId === d.id}
               isSelf={d.id === myDeviceId}
               hasUpdate={availableUpdate(d, deviceUpdates, deviceVersions) !== null}
@@ -152,25 +153,22 @@ export function DeviceGrid() {
 
 function DeviceButton({
   device,
-  hasGreeting,
   isSelected,
   isSelf,
   hasUpdate = false,
   onClick,
 }: {
   device: DeviceSummary;
-  hasGreeting: boolean;
   hasUpdate?: boolean;
   isSelected: boolean;
   isSelf: boolean;
   onClick: () => void;
 }) {
-  const { t } = useTranslation('devices');
-  const dotClass = device.online && hasGreeting
-    ? 'bg-emerald-400'
-    : device.online
-      ? 'animate-pulse bg-amber-400'
-      : 'bg-slate-400';
+  const { t } = useTranslation(['devices', 'common']);
+  // Before this page load's auth_ok the persisted presence is stale: a ring
+  // and "Status unknown"; this PC "Starting…" while its service goes online.
+  const presence = useDevicePresence(device.id);
+  const detail = presence === 'unknown' ? t('common:presence.unknown') : presence === 'starting' ? t('common:presence.starting') : null;
 
   return (
     <button
@@ -181,8 +179,10 @@ function DeviceButton({
           : 'border-border-primary bg-surface-secondary text-text-secondary hover:bg-surface-tertiary hover:text-text-primary'
       }`}
     >
-      <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
+      {/* The trailing "Status unknown" / "Starting…" is what a screen reader reads. */}
+      <DevicePresenceDot presence={presence} className="k-pdot is-lg" decorative={!!detail} />
       <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
+      {detail && <span className="shrink-0 text-[10px] text-text-muted" data-testid="device-presence-detail">{detail}</span>}
       {hasUpdate && (
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-kraki-500" title={t('grid.updateHint')} aria-label={t('grid.update')} />
       )}

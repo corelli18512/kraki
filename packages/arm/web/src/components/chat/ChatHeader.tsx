@@ -17,9 +17,11 @@ export const MODES: { id: SessionMode; label: string; color: string; hint: strin
 export const HEADER_HEIGHT = { wide: 56, narrow: 64 };
 
 export function ChatHeader({
-  title, mode, narrow, onBack, onTitle, onMode, backBadge,
+  title, titleSpinner = false, mode, narrow, onBack, onTitle, onMode, backBadge,
 }: {
   title: string;
+  /** "Connecting…" in the title comes with its spinner (as iPhone's). */
+  titleSpinner?: boolean;
   mode: SessionMode;
   narrow: boolean;
   onBack?: () => void;
@@ -125,6 +127,7 @@ export function ChatHeader({
       {/* As on Mac: the expanded mode segments take the title's place so they
           never overlap it. Windows uses a dropdown next to the title instead. */}
       <button type="button" className={`khead-title${segmentsOpen ? ' is-hidden' : ''}`} aria-hidden={segmentsOpen ? true : undefined} tabIndex={segmentsOpen ? -1 : undefined} onClick={onTitle} title={t('header.details')}>
+        {titleSpinner && <span className="kspinner khead-spin" aria-hidden data-testid="chat-title-spinner" />}
         <span>{title}</span>
       </button>
       {hasWindowsTitleBar && <span className="khead-separator" aria-hidden="true" />}

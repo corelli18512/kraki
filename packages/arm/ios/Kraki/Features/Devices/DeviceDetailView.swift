@@ -68,17 +68,28 @@ struct DeviceDetailView: View {
     }
 
     private var canRemove: Bool {
-        !device.online && !isCurrentDevice
+        // Not before this launch's first sign-in: offline is not known yet.
+        appState.hasCompletedInitialConnect && !device.online && !isCurrentDevice
             && !DeviceUpdateSection.blocksRemoval(appState.deviceStore.updateProgress[device.id], now: Date())
     }
 
+    /// "Now", the last time seen, or "—" before this launch's first sign-in
+    /// (a cached time would be stale).
+    static func lastOnline(_ device: DeviceSummary, presenceKnown: Bool, formatted: String) -> String {
+        guard presenceKnown else { return "—" }
+        return device.online ? String(localized: "Now") : formatted
+    }
+
     private var statusLabel: String {
+        // Not known before this launch's first sign-in (cached list).
+        if !appState.hasCompletedInitialConnect { return String(localized: "Unknown") }
         if appState.deviceStore.isOnlineAndGreeted(device.id) { return String(localized: "Online") }
         if device.online { return String(localized: "Connecting…") }
         return String(localized: "Offline")
     }
 
     private var statusColor: Color {
+        if !appState.hasCompletedInitialConnect { return .secondary }
         if appState.deviceStore.isOnlineAndGreeted(device.id) { return .green }
         if device.online { return .orange }
         return .gray
@@ -120,7 +131,8 @@ struct DeviceDetailView: View {
                 if DeviceDates.parse(device.createdAt) != nil {
                     infoRow(String(localized: "Added"), value: formatDate(device.createdAt))
                 }
-                infoRow(String(localized: "Last online"), value: device.online ? String(localized: "Now") : formatDate(device.lastSeen))
+                infoRow(String(localized: "Last online"), value: Self.lastOnline(device, presenceKnown: appState.hasCompletedInitialConnect,
+                                                                         formatted: formatDate(device.lastSeen)))
                 if let version {
                     infoRow(String(localized: "Version"), value: version)
                 }

@@ -12,6 +12,7 @@ struct MacChatView: View {
     let onOpenHTMLArtifact: (ContentRef) -> Void
 
     @Environment(AppState.self) private var appState
+    @Environment(\.startingComputerId) private var startingComputerId
     @State private var hasMaterializedLatest = false
     /// "Syncing…" in the title once a catch-up has lasted a moment. (The
     /// connection itself is reported once, in the sidebar header.)
@@ -293,17 +294,23 @@ struct MacChatView: View {
     private var chatTopControls: some View {
         ZStack {
             if let session, !modePickerExpanded {
+                // "Connecting…" with its spinner while the relay link is
+                // down for a moment (also a cold start), as on iPhone and web.
+                let status = appState.conversationTitleStatus(syncing: showsSyncing)
                 Button {
                     sessionInfo = SessionInfoPresentation(startsRenaming: false)
                 } label: {
-                    Text(showsSyncing ? String(localized: "Syncing…") : session.displayTitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(showsSyncing ? Color.textSecondary : Color.textTitle)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 15)
-                        .frame(height: MacChatHeaderMetrics.controlHeight)
-                        .contentShape(Capsule())
+                    HStack(spacing: 6) {
+                        if appState.showsReconnecting { PresenceSpinner(size: 11, color: Color.textSecondary) }
+                        Text(status ?? session.displayTitle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(status != nil ? Color.textSecondary : Color.textTitle)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .padding(.horizontal, 15)
+                    .frame(height: MacChatHeaderMetrics.controlHeight)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .modifier(MacGlassCapsule())
@@ -418,18 +425,28 @@ struct MacChatView: View {
         }
     }
 
+    /// The empty conversation blames the computer only when it is known to
+    /// be offline: not before this launch's first sign-in, not this Mac while
+    /// its service starts (as the composer hint).
+    static func emptyConversationSaysOffline(_ presence: DevicePresence?, deviceOnline: Bool) -> Bool {
+        presence?.isKnownOffline ?? !deviceOnline
+    }
+
     private func emptyConversationState(_ viewModel: ChatViewModel) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: viewModel.isDeviceOnline ? "bubble.left" : "wifi.slash")
+        let offline = Self.emptyConversationSaysOffline(
+            session.map { appState.devicePresence($0.deviceId, startingComputerId: startingComputerId) },
+            deviceOnline: viewModel.isDeviceOnline)
+        return VStack(spacing: 10) {
+            Image(systemName: offline ? "wifi.slash" : "bubble.left")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(Color.textMuted)
             Text("No conversation messages")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.textTitle)
             Text(
-                viewModel.isDeviceOnline
-                    ? String(localized: "This session has no messages to display yet.")
-                    : String(localized: "The session device is offline and no cached conversation is available.")
+                offline
+                    ? String(localized: "The session device is offline and no cached conversation is available.")
+                    : String(localized: "This session has no messages to display yet.")
             )
             .font(.system(size: 12))
             .foregroundStyle(Color.textSecondary)

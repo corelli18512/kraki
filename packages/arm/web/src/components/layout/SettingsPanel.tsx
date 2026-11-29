@@ -11,6 +11,8 @@ import { desktop, type DesktopSettingsState } from '../../lib/desktop';
 import { ThisPCSettings } from '../desktop/ThisPCSettings';
 import { useTheme } from '../../hooks/useTheme';
 import { useStore } from '../../hooks/useStore';
+import { devicePresence } from '../../lib/device-presence';
+import { DevicePresenceDot } from '../sessions/DevicePresenceViews';
 import { wsClient } from '../../lib/ws-client';
 import {
   isPushSupported,
@@ -98,7 +100,7 @@ export function SettingsPanel({
   inline?: boolean;
   className?: string;
 }) {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'common']);
   const tabLabel = (name: SettingsTab) => t(`tabs.${tabKeys[name]}`);
   const { theme, setTheme } = useTheme();
   const state = useStore();
@@ -259,7 +261,8 @@ export function SettingsPanel({
         .filter((d) => d.role === 'tentacle')
         .sort((a, b) => a.name.localeCompare(b.name))
         // An offline computer not seen since this page loaded has no version.
-        .map((d) => [d.name, `Kraki${state.deviceVersions.has(d.id) ? ` ${state.deviceVersions.get(d.id)}` : d.online ? ' —' : ''}${d.online ? '' : labels('about.offlineSuffix')}`]),
+        // " · offline" only when known (not before this page load's auth_ok).
+        .map((d) => [d.name, `Kraki${state.deviceVersions.has(d.id) ? ` ${state.deviceVersions.get(d.id)}` : d.online ? ' —' : ''}${devicePresence(state, d.id) === 'offline' ? labels('about.offlineSuffix') : ''}`]),
       [labels('about.relay'), `${new URL(wsClient.url || 'ws://localhost').hostname} · ${state.relayVersion ?? '—'}`],
       ...(state.deviceId ? [[labels('about.deviceId'), state.deviceId]] : []),
     ];
@@ -509,22 +512,27 @@ export function SettingsPanel({
       <SettingsSection title={t('tabs.devices')}>
         {[...state.devices.values()]
           .sort((a, b) => a.name.localeCompare(b.name))
-          .map((d) => (
+          .map((d) => {
+            const presence = devicePresence(state, d.id);
+            // Same trailing text as Mac Settings › Devices and the Devices page.
+            const detail = presence === 'unknown' ? t('common:presence.unknown')
+              : presence === 'starting' ? t('common:presence.starting') : null;
+            return (
             <div key={d.id} className="kp-device">
               <div className="kp-row" style={{ gap: 10 }}>
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full${d.online ? '' : ' kp-offline-dot'}`}
-                  style={d.online ? { background: '#34D399' } : undefined}
-                />
+                {/* Before this page load's auth_ok the persisted presence is
+                    stale: a ring, "Status unknown", no "Last online", no Remove. */}
+                <DevicePresenceDot presence={presence} className="k-pdot is-lg" decorative={!!detail} />
                 <div className="min-w-0 flex-1">
                   <div className="kp-device-name flex font-medium"><DeviceNameEditor device={d} /></div>
                   <div className="kp-device-meta">
                     <span className="text-[10px] font-semibold uppercase tracking-[.4px]">{d.role === 'tentacle' ? t('devices.computer') : t('devices.app')}</span>
                     {d.role === 'tentacle' && <span>{state.deviceVersions.get(d.id)}</span>}
-                    {!d.online && deviceLastOnline(d.lastSeen) && <span>{t('devices.lastOnline', { time: deviceLastOnline(d.lastSeen) })}</span>}
+                    {presence === 'offline' && deviceLastOnline(d.lastSeen) && <span>{t('devices.lastOnline', { time: deviceLastOnline(d.lastSeen) })}</span>}
                   </div>
                 </div>
-                {builtInKnown && !d.online && d.id !== state.deviceId && d.id !== builtInId ? (
+                {detail && <span className="shrink-0 text-[11px] text-text-muted" data-testid="device-presence-detail">{detail}</span>}
+                {state.presenceKnown && builtInKnown && !d.online && d.id !== state.deviceId && d.id !== builtInId ? (
                   <button type="button" className="kp-button" onClick={() => setRemoving(d)}>
                     {t('devices.removeAction')}
                   </button>
@@ -536,7 +544,8 @@ export function SettingsPanel({
               </div>
               <DeviceUpdateBox device={d} />
             </div>
-          ))}
+            );
+          })}
       </SettingsSection>
       {desktop?.builtIn?.connectPhone && (
         <SettingsSection>

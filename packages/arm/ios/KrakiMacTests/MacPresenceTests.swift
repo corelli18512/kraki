@@ -94,6 +94,150 @@ final class MacPresenceTests: XCTestCase {
         XCTAssertEqual(status(.running(pid: 7), mode: .external, role: .remoteOnly), .online)
     }
 
+    // MARK: This Mac's own sessions while it comes online
+
+    /// Relaunching Kraki brings this Mac back online (quitting took it
+    /// offline): until it is, its sessions read "starting", like the menu
+    /// bar's "This Mac is going online…", not offline.
+    func testThisMacIsComingOnlineWhileCheckingStartingOrNotYetOnTheRelay() {
+        XCTAssertTrue(TentacleCLIManager.isComingOnline(.checking, relayState: nil))
+        XCTAssertTrue(TentacleCLIManager.isComingOnline(.goingOnline, relayState: nil))
+        XCTAssertTrue(TentacleCLIManager.isComingOnline(.online, relayState: "connecting"),
+                      "running, not on the relay yet")
+        XCTAssertFalse(TentacleCLIManager.isComingOnline(.online, relayState: "connected"))
+        XCTAssertFalse(TentacleCLIManager.isComingOnline(.online, relayState: nil), "older daemons report nothing")
+        for settled: MacOnlineStatus in [.offline, .reconnecting, .goingOffline, .needsLoginItems,
+                                         .problem("boom"), .controlsOthersOnly] {
+            XCTAssertFalse(TentacleCLIManager.isComingOnline(settled, relayState: "connecting"), "\(settled)")
+        }
+    }
+
+    func testStartingComputerIsThisMacsOwnFromItsFilesBeforeTheFirstPoll() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("kraki-starting-\(UUID())")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home); DeviceTrustTesting.localKrakiHome = nil }
+        try "dev_this_mac\n".write(to: home.appendingPathComponent("device-id"), atomically: true, encoding: .utf8)
+        DeviceTrustTesting.localKrakiHome = home
+        let cli = TentacleCLIManager()
+        XCTAssertEqual(cli.onlineStatus, .checking)
+        XCTAssertEqual(cli.startingComputerId, "dev_this_mac")
+    }
+
+    /// The unified row (mockup v2): "starting" sits next to the title with a
+    /// spinner before the machine name; the preview line stays as it is.
+    func testThisMacsOfflineSessionsReadStartingAndOthersStayOffline() {
+        let session = SessionInfo(id: "s1", deviceId: "mac", deviceName: "Macbook", agent: "pi", model: "m",
+                                  title: "Release train", state: .idle, mode: .auto, lastSeq: 1, readSeq: 1,
+                                  messageCount: 1, createdAt: Date(), pinned: false)
+        func device(online: Bool) -> DeviceSummary {
+            DeviceSummary(id: "mac", name: "Macbook", role: .tentacle, kind: .desktop, publicKey: nil,
+                          encryptionKey: nil, online: online, lastSeen: nil, createdAt: nil)
+        }
+        let preview = SessionPreview(text: "Fixed the waveform.", type: "agent", timestamp: "")
+        let starting = SessionCardProjection.make(session: session, device: device(online: false), preview: preview,
+                                                  draft: nil, deviceStarting: true)
+        XCTAssertEqual(starting.devicePresence(awaitingGreeting: false), .starting)
+        XCTAssertEqual(starting.status, .agentMessage, "the preview line is normal, not offline")
+        let offline = SessionCardProjection.make(session: session, device: device(online: false), preview: preview, draft: nil)
+        XCTAssertEqual(offline.devicePresence(awaitingGreeting: false), .offline, "other computers: offline as before")
+        XCTAssertEqual(offline.status, .offline)
+        let online = SessionCardProjection.make(session: session, device: device(online: true), preview: preview,
+                                                draft: nil, deviceStarting: true)
+        XCTAssertEqual(online.devicePresence(awaitingGreeting: false), .online, "online: normal")
+        // Before this launch's first sign-in this Mac still reads starting
+        // (its service is coming online), the others unknown.
+        XCTAssertEqual(SessionCardProjection.make(session: session, device: device(online: false), preview: preview,
+                                                  draft: nil, presenceKnown: false, deviceStarting: true)
+            .devicePresence(awaitingGreeting: false), .starting)
+        XCTAssertEqual(SessionCardProjection.make(session: session, device: device(online: false), preview: preview,
+                                                  draft: nil, presenceKnown: false)
+            .devicePresence(awaitingGreeting: false), .unknown)
+    }
+
+    /// The composer: "Macbook is starting — …" with a spinner while this Mac
+    /// comes online; nothing while presence is unknown; offline unchanged.
+    func testComposerHintSaysStartingWhileThisMacComesOnline() {
+        XCTAssertEqual(MacComposerOfflineHint.hint(presence: .starting, deviceName: "Macbook"),
+                       .init(text: "Macbook is starting — messages will be sent when it's online", starting: true))
+        XCTAssertEqual(MacComposerOfflineHint.hint(presence: .offline, deviceName: "Macbook"),
+                       .init(text: "Macbook is offline — messages will be sent when it reconnects", starting: false))
+        XCTAssertNil(MacComposerOfflineHint.hint(presence: .unknown, deviceName: "Macbook"))
+        XCTAssertNil(MacComposerOfflineHint.hint(presence: .online, deviceName: "Macbook"))
+        XCTAssertNil(MacComposerOfflineHint.hint(presence: .awaitingGreeting, deviceName: "Macbook"))
+        // The Stop tooltip does not call it offline either.
+        XCTAssertEqual(MacControlHelp.primary(.stop(stopping: false), canSend: false, deviceReachable: false,
+                                              deviceName: "Macbook", presence: .starting), "Macbook is starting")
+        XCTAssertEqual(MacControlHelp.primary(.stop(stopping: false), canSend: false, deviceReachable: false,
+                                              deviceName: "Macbook", presence: .unknown), "Connecting…")
+        XCTAssertEqual(MacControlHelp.primary(.stop(stopping: false), canSend: false, deviceReachable: false,
+                                              deviceName: "Macbook", presence: .offline), "Macbook is offline")
+    }
+
+    /// The empty conversation's "The session device is offline…" only for a
+    /// computer known to be offline.
+    func testEmptyConversationBlamesOnlyAKnownOfflineComputer() {
+        XCTAssertTrue(MacChatView.emptyConversationSaysOffline(.offline, deviceOnline: false))
+        XCTAssertFalse(MacChatView.emptyConversationSaysOffline(.unknown, deviceOnline: false), "before the first sign-in")
+        XCTAssertFalse(MacChatView.emptyConversationSaysOffline(.starting, deviceOnline: false), "this Mac starting")
+        XCTAssertFalse(MacChatView.emptyConversationSaysOffline(.online, deviceOnline: true))
+    }
+
+    /// One presence for every Mac screen (rows, Devices, picker, session
+    /// info): unknown before the first sign-in or for a computer missing from
+    /// the list, amber while its greeting is pending, starting for this Mac.
+    func testDevicePresenceForEveryScreen() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kraki-presence-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppState(testDatabase: try MessageDatabase(databaseURL: root.appendingPathComponent("m.sqlite")))
+        func device(_ id: String, online: Bool) -> DeviceSummary {
+            DeviceSummary(id: id, name: id, role: .tentacle, kind: .desktop, publicKey: nil,
+                          encryptionKey: nil, online: online, lastSeen: nil, createdAt: nil)
+        }
+        app.deviceStore.setDevices([device("on", online: true), device("off", online: false), device("mac", online: false)])
+        app.deviceStore.setGreeting("on", name: "on", agents: [], version: nil)
+        app.hasCompletedInitialConnect = false
+        XCTAssertEqual(app.devicePresence("on"), .unknown)
+        XCTAssertEqual(app.devicePresence("off"), .unknown)
+        XCTAssertEqual(app.devicePresence("mac", startingComputerId: "mac"), .starting)
+        XCTAssertEqual(DevicePresence.unknown.listDetail, "Status unknown")
+        XCTAssertEqual(DevicePresence.starting.listDetail, "Starting…")
+        XCTAssertEqual(DevicePresence.unknown.statusLabel, "Unknown")
+
+        app.hasCompletedInitialConnect = true
+        XCTAssertEqual(app.devicePresence("on"), .online)
+        XCTAssertEqual(app.devicePresence("off"), .offline)
+        XCTAssertEqual(app.devicePresence("off", startingComputerId: "mac"), .offline, "only this Mac starts")
+        XCTAssertEqual(app.devicePresence("mac", startingComputerId: "mac"), .starting)
+        XCTAssertEqual(app.devicePresence("missing"), .unknown, "not in the list: unknown, as on web")
+        app.deviceStore.setOnline("off", true)
+        XCTAssertEqual(app.devicePresence("off"), .awaitingGreeting, "online, greeting pending: amber")
+        XCTAssertNil(DevicePresence.online.listDetail)
+    }
+
+    /// Settings › Devices lists phones and this app: online, they are green
+    /// after sign-in (only computers send a greeting); a computer is amber
+    /// until its greeting lands. Through the real `DeviceStore` paths.
+    func testOnlyAComputerIsAmberInDevices() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kraki-greeting-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppState(testDatabase: try MessageDatabase(databaseURL: root.appendingPathComponent("m.sqlite")))
+        func device(_ id: String, _ role: DeviceRole) -> DeviceSummary {
+            DeviceSummary(id: id, name: id, role: role, kind: nil, publicKey: nil,
+                          encryptionKey: nil, online: true, lastSeen: nil, createdAt: nil)
+        }
+        app.hasCompletedInitialConnect = true
+        app.deviceStore.setDevices([device("mac", .tentacle), device("phone", .app), device("self", .app)])
+        XCTAssertEqual(app.devicePresence("phone"), .online)
+        XCTAssertEqual(app.devicePresence("self"), .online, "this app itself")
+        XCTAssertEqual(app.devicePresence("mac"), .awaitingGreeting)
+        app.deviceStore.setGreeting("mac", name: "mac", agents: [], version: nil)
+        XCTAssertEqual(app.devicePresence("mac"), .online)
+        app.deviceStore.addDevice(device("browser", .app))
+        app.deviceStore.setOnline("phone", true)
+        XCTAssertEqual(app.devicePresence("browser"), .online)
+        XCTAssertEqual(app.devicePresence("phone"), .online)
+    }
+
     func testOnlyBrokenStatesNeedFixing() {
         XCTAssertTrue(MacOnlineStatus.needsLoginItems.needsFixing)
         XCTAssertTrue(MacOnlineStatus.problem("x").needsFixing)

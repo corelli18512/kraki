@@ -88,6 +88,7 @@ struct MacChatComposer: View {
     var hasLiveCard = false
 
     @Environment(AppState.self) private var appState
+    @Environment(\.startingComputerId) private var startingComputerId
     @State private var imageAttachError: String?
     @State private var awaitingActive = false
     @State private var abortPending = false
@@ -231,20 +232,18 @@ struct MacChatComposer: View {
         return device.online && appState.isFullyOnline
     }
 
-    private var unreachableHint: String? {
+    private var devicePresence: DevicePresence {
+        session.map { appState.devicePresence($0.deviceId, startingComputerId: startingComputerId) } ?? .unknown
+    }
+
+    private var unreachableHint: MacComposerOfflineHint.Hint? {
         // Connection state belongs to the title area, never above the input:
         // reconnecting is silent and messages queue until it is back. Only a
         // computer that really can't receive right now is worth a note here.
-        if let submitNotice { return submitNotice }
-        guard appState.hasCompletedInitialConnect, let deviceId = session?.deviceId else { return nil }
-        let device = appState.deviceStore.devices[deviceId]
-        if device?.online != true {
-            if let name = device?.name ?? session?.deviceName {
-                return String(localized: "\(name) is offline — message will deliver when it reconnects.")
-            }
-            return String(localized: "Device is offline — message will deliver when it reconnects.")
-        }
-        return nil
+        if let submitNotice { return .init(text: submitNotice, starting: false) }
+        guard let deviceId = session?.deviceId else { return nil }
+        return MacComposerOfflineHint.hint(presence: devicePresence,
+                                           deviceName: appState.deviceStore.devices[deviceId]?.name ?? session?.deviceName)
     }
 
     var body: some View {
@@ -552,7 +551,8 @@ struct MacChatComposer: View {
         .accessibilityIdentifier(voiceOwnsComposer ? "voice-send" : "chat-primary")
         .accessibilityHint(MacControlHelp.accessibilityHint(primaryAction))
         .controlHelp(MacControlHelp.primary(primaryAction, canSend: canSend, deviceReachable: isDeviceReachable,
-                                            deviceName: session.flatMap { appState.deviceStore.devices[$0.deviceId]?.name }))
+                                            deviceName: session.flatMap { appState.deviceStore.devices[$0.deviceId]?.name },
+                                            presence: devicePresence))
     }
 
     private var primaryAction: MacControlHelp.Primary {
@@ -854,17 +854,21 @@ struct MacChatComposer: View {
     @ViewBuilder
     private var unreachableHintPill: some View {
         if let hint = unreachableHint {
-            Text(hint)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule(style: .continuous).fill(.ultraThinMaterial))
-                .padding(.horizontal, 16)
-                .transition(.opacity.combined(with: .offset(y: 4)))
-                .animation(.easeInOut(duration: 0.2), value: hint)
+            HStack(spacing: 6) {
+                if hint.starting { PresenceSpinner(size: 9, color: .secondary) }
+                Text(hint.text)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .accessibilityElement(children: .combine)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule(style: .continuous).fill(.ultraThinMaterial))
+            .padding(.horizontal, 16)
+            .transition(.opacity.combined(with: .offset(y: 4)))
+            .animation(.easeInOut(duration: 0.2), value: hint)
         }
     }
 

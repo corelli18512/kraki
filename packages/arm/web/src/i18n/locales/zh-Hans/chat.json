@@ -246,6 +246,7 @@
     "device": "设备",
     "info": "会话信息",
     "offline": "{{device}} 已离线 — 重新连接后将发送消息",
+    "deviceStarting": "{{device}} 正在启动 — 上线后将发送消息",
     "new": "新建会话"
   },
   "sessionCard": {

@@ -166,6 +166,43 @@ describe('useStore', () => {
       expect(devices.get('dev-1')).toEqual(mockDevice);
     });
 
+    it('presence is known only once the relay\'s device list arrived in this page load', () => {
+      // The persisted list (a reload) carries stale online flags.
+      useStore.setState({ devices: new Map([[mockDevice.id, mockDevice]]) });
+      expect(useStore.getState().presenceKnown).toBe(false);
+      useStore.getState().setDevices([mockDevice]);
+      expect(useStore.getState().presenceKnown).toBe(true);
+      const persisted = JSON.parse(localStorage.getItem('kraki-store')!);
+      expect(persisted.state).not.toHaveProperty('presenceKnown');
+      useStore.getState().reset();
+      expect(useStore.getState().presenceKnown).toBe(false);
+    });
+
+    it('tracks computers online but not greeted on this connection (amber), like Swift pendingGreetingIds', () => {
+      useStore.getState().setDevices([mockDevice, { ...mockDevice2, online: false }]);
+      const pending = () => [...useStore.getState().pendingGreetingIds];
+      expect(pending()).toEqual(mockDevice.online ? [mockDevice.id] : []);
+      useStore.getState().setDeviceOnline(mockDevice2.id, true);
+      expect(pending()).toContain(mockDevice2.id);
+      useStore.getState().setDeviceGreeted(mockDevice2.id);
+      expect(pending()).not.toContain(mockDevice2.id);
+      // A greeting re-asserting online does not make it pending again.
+      useStore.getState().setDeviceOnline(mockDevice2.id, true);
+      expect(pending()).not.toContain(mockDevice2.id);
+      useStore.getState().setDeviceOnline(mockDevice2.id, false);
+      useStore.getState().setDeviceOnline(mockDevice2.id, true);
+      expect(pending()).toContain(mockDevice2.id);
+      useStore.getState().removeDevice(mockDevice2.id);
+      expect(pending()).not.toContain(mockDevice2.id);
+      const persisted = JSON.parse(localStorage.getItem('kraki-store')!);
+      expect(persisted.state).not.toHaveProperty('pendingGreetingIds');
+      expect(persisted.state).not.toHaveProperty('thisPCStartingId');
+      useStore.getState().setThisPCStartingId('x');
+      useStore.getState().reset();
+      expect(useStore.getState().pendingGreetingIds.size).toBe(0);
+      expect(useStore.getState().thisPCStartingId).toBeNull();
+    });
+
     it('upsertDevice adds a new device', () => {
       useStore.getState().upsertDevice(mockDevice);
       expect(useStore.getState().devices.size).toBe(1);

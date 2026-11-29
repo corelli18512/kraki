@@ -107,7 +107,16 @@ struct SessionCardProjection: Equatable {
     let isUnread: Bool
     let isPinned: Bool
     let isDraft: Bool
+    /// nil while presence is not known (no sign-in yet in this launch).
     let deviceOnline: Bool?
+    /// The computer is this Mac's own and its service is going online
+    /// (`startingComputerId`): it reads "starting", neither offline nor unknown.
+    let deviceStarting: Bool
+
+    /// The dot before the machine name and the tag next to the title.
+    func devicePresence(awaitingGreeting: Bool) -> DevicePresence {
+        .resolve(online: deviceOnline, awaitingGreeting: awaitingGreeting, starting: deviceStarting)
+    }
 
     /// Status as read by VoiceOver (a draft is not "Last message from you").
     var statusAccessibilityLabel: String? { status.accessibilityLabel(isDraft: isDraft) }
@@ -121,11 +130,13 @@ struct SessionCardProjection: Equatable {
         pendingInputs: [ChatMessage] = [],
         isDeliveryOnline: Bool = true,
         presenceKnown: Bool = true,
+        deviceStarting: Bool = false,
         modelName: String? = nil
     ) -> Self {
         // Before the first sign-in the cached device list has no live
         // presence: show it as unknown, never as every device offline.
         let deviceOnline = presenceKnown ? device?.online : nil
+        let starting = deviceStarting && deviceOnline != true
         // The live device name first: it follows renames (the session's copy
         // is only what the computer reported with its session list).
         let liveName = device?.name.isEmpty == false ? device?.name : nil
@@ -153,13 +164,15 @@ struct SessionCardProjection: Equatable {
             status: pending.map { .delivery($0.status) } ?? .resolve(
                 sessionState: isCompacting ? .compacting : session.state,
                 previewType: preview?.type,
-                deviceOnline: deviceOnline,
+                // Starting: the preview stays as it is (the tag says it).
+                deviceOnline: starting ? nil : deviceOnline,
                 hasDraft: hasDraft
             ),
             isUnread: session.readSeq < session.lastSeq,
             isPinned: session.pinned,
             isDraft: hasDraft,
-            deviceOnline: deviceOnline
+            deviceOnline: deviceOnline,
+            deviceStarting: starting
         )
     }
 }

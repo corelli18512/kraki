@@ -15,5 +15,12 @@
     "rename": "重命名",
     "continue": "继续",
     "back": "返回"
+  },
+  "presence": {
+    "unknown": "状态未知",
+    "unknownStatus": "未知",
+    "starting": "正在启动…",
+    "computers": "电脑",
+    "connecting": "正在连接…"
   }
 }

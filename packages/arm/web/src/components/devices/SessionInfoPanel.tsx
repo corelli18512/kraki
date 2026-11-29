@@ -11,6 +11,8 @@ import { wsClient } from '../../lib/ws-client';
 import type { SessionSummary, SessionUsage, ModelDetail, ContextTier } from '@kraki/protocol';
 import { Check, Copy, GitFork, Pencil, Trash2 } from 'lucide-react';
 import { SettingsAlert } from '../layout/SettingsControls';
+import { useDevicePresence } from '../../lib/device-presence';
+import { DevicePresenceDot } from '../sessions/DevicePresenceViews';
 import '../layout/settings.css';
 import './session-info.css';
 
@@ -37,7 +39,7 @@ interface Props {
   startEditingTitle?: boolean;
 }
 export function SessionInfoPanel({ session, usage, models, modelDetails, onClose, startEditingTitle = false }: Props) {
-  const { t } = useTranslation('devices');
+  const { t } = useTranslation(['devices', 'common']);
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -46,6 +48,12 @@ export function SessionInfoPanel({ session, usage, models, modelDetails, onClose
     return () => previous?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const device = useStore((s) => s.devices.get(session.deviceId));
+  // "Unknown" with a ring before this page load's auth_ok (as iPhone and Mac).
+  const presence = useDevicePresence(session.deviceId);
+  const statusLabel = presence === 'unknown' ? t('common:presence.unknownStatus')
+    : presence === 'starting' ? t('common:presence.starting')
+      : presence === 'awaitingGreeting' ? t('common:presence.connecting')
+        : presence === 'online' ? t('sessionInfo.online') : t('sessionInfo.offline');
   const version = useStore((s) => s.deviceVersions.get(session.deviceId));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState(startEditingTitle);
@@ -299,9 +307,9 @@ export function SessionInfoPanel({ session, usage, models, modelDetails, onClose
             <h3>{t('sessionInfo.device')}</h3>
             <Row label={t('sessionInfo.name')}>{device.name}</Row>
             <Row label={t('sessionInfo.status')}>
-              <span className="flex items-center gap-1">
-                <i className={`h-1.5 w-1.5 rounded-full${device.online ? ' ksi-online-dot' : ''}`} style={device.online ? undefined : { background: '#808080' }} />
-                {device.online ? t('sessionInfo.online') : t('sessionInfo.offline')}
+              <span className="flex items-center gap-1" data-testid="session-info-status">
+                <DevicePresenceDot presence={presence} className="k-pdot" decorative />
+                {statusLabel}
               </span>
             </Row>
             {version && <Row label={t('sessionInfo.version')}>{version}</Row>}

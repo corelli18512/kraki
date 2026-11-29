@@ -143,17 +143,19 @@ extension ComputerTrustState {
     }
 
     /// One sentence for the security section.
+    /// `presence`: "… is offline" only for a computer known to be offline,
+    /// never before this launch's first sign-in (`DevicePresence`).
     /// `enforced`: the computer confirmed "Only paired devices" (nil: unknown).
-    func explanation(computer: String, online: Bool = true, enforced: Bool? = nil) -> String {
+    func explanation(computer: String, presence: DevicePresence = .online, enforced: Bool? = nil) -> String {
         switch self {
         case .paired where enforced == true:
             return "Messages with \(computer) are signed and end-to-end encrypted to keys exchanged when you scanned its code, and it only accepts paired devices. Kraki's servers can't read your sessions or send commands in your name."
         case .paired:
             return "This device's messages with \(computer) are signed and end-to-end encrypted to keys exchanged when you scanned its code. Until \"Only paired devices\" is on, other devices on your account — or a compromised Kraki server — can still connect to \(computer)."
         case .pairing:
-            return online
-                ? "Confirming the pairing with \(computer)…"
-                : "\(computer) is offline. Pairing finishes automatically when it's back online."
+            return presence.isKnownOffline
+                ? "\(computer) is offline. Pairing finishes automatically when it's back online."
+                : "Confirming the pairing with \(computer)…"
         case .failed(let reason):
             return PairingFailureText.describe(reason)
         case .needsPairing:
@@ -219,7 +221,7 @@ struct ComputerSecurityRows: View {
             Spacer()
             TrustStatusBadge(state: state)
         }
-        Text(trustCopy: state.explanation(computer: device.name, online: device.online, enforced: info?.enforced))
+        Text(trustCopy: state.explanation(computer: device.name, presence: appState.devicePresence(device.id), enforced: info?.enforced))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -405,7 +407,7 @@ struct PairingNeededBanner: View {
                         .font(.system(size: 13, weight: .semibold))
                     Text(trustCopy: state == .needsPairing
                          ? "It only accepts devices paired with it. Run `kraki connect` there and scan the code."
-                         : state.explanation(computer: device.name, online: device.online))
+                         : state.explanation(computer: device.name, presence: appState.devicePresence(device.id)))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

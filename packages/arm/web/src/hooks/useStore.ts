@@ -79,6 +79,9 @@ const initialState = {
   user: null,
   sessions: new Map<string, WebSessionSummary>(),
   devices: new Map<string, DeviceSummary>(),
+  presenceKnown: false,
+  pendingGreetingIds: new Set<string>(),
+  thisPCStartingId: null,
   messages: new Map<string, ChatMessage[]>(),
   cards: new Map<string, SessionCard>(),
   cardHoldUntil: new Map<string, number>(),
@@ -155,6 +158,21 @@ function persistedSessions(sessions: Store['sessions']): Store['sessions'] {
     ]));
   }
   return persistedSessionsValue;
+}
+
+/** `ids` with `deviceId` added (pending) or removed; the same Set when unchanged. */
+function withPendingGreeting(ids: Set<string>, deviceId: string, pending: boolean): Set<string> {
+  if (ids.has(deviceId) === pending) return ids;
+  const next = new Set(ids);
+  if (pending) next.add(deviceId);
+  else next.delete(deviceId);
+  return next;
+}
+
+/** Only a computer (tentacle) sends a `device_greeting`: an online phone,
+ *  browser or this app is never waiting for one (it would stay amber). */
+function awaitsGreeting(device: Pick<DeviceSummary, 'role' | 'online'>): boolean {
+  return device.role === 'tentacle' && device.online;
 }
 
 /** Gives the sessions of `deviceId` the device's current name. Returns the same
@@ -363,6 +381,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
   // app was offline must relabel its persisted sessions (as Swift does).
   // A computer we knew that is missing from the list was removed from the
   // account while this app was away: its sessions go too (K-317).
+  // The relay's list (auth_ok) also makes presence known (`presenceKnown`).
   setDevices: (devices) => {
     const listed = new Set(devices.map((d) => d.id));
     const removed = [...get().devices.keys()].filter((id) => !listed.has(id));
@@ -370,7 +389,10 @@ export const useStore = create<Store>()(persist((set, get) => ({
     set((state) => {
       let sessions = state.sessions;
       for (const device of devices) sessions = relabelSessions(sessions, device.id, device.name);
-      return { devices: new Map(devices.map((d) => [d.id, d])), sessions };
+      // Every online computer in a fresh list is amber until its greeting
+      // lands on this connection (Swift DeviceStore.setDevices).
+      const pendingGreetingIds = new Set(devices.filter(awaitsGreeting).map((d) => d.id));
+      return { devices: new Map(devices.map((d) => [d.id, d])), sessions, presenceKnown: true, pendingGreetingIds };
     });
   },
 
@@ -378,7 +400,11 @@ export const useStore = create<Store>()(persist((set, get) => ({
     set((state) => {
       const next = new Map(state.devices);
       next.set(device.id, device);
-      return { devices: next, sessions: relabelSessions(state.sessions, device.id, device.name) };
+      return {
+        devices: next,
+        sessions: relabelSessions(state.sessions, device.id, device.name),
+        pendingGreetingIds: withPendingGreeting(state.pendingGreetingIds, device.id, awaitsGreeting(device)),
+      };
     }),
 
   removeDevice: (deviceId) => {
@@ -386,7 +412,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
     set((state) => {
       const next = new Map(state.devices);
       next.delete(deviceId);
-      return { devices: next };
+      return { devices: next, pendingGreetingIds: withPendingGreeting(state.pendingGreetingIds, deviceId, false) };
     });
   },
 
@@ -409,8 +435,21 @@ export const useStore = create<Store>()(persist((set, get) => ({
       if (!device) return state;
       const next = new Map(state.devices);
       next.set(deviceId, { ...device, online });
-      return { devices: next };
+      // A computer coming online: amber until its greeting follows. Already
+      // online (a greeting re-asserting it): unchanged.
+      const pendingGreetingIds = device.online && online
+        ? state.pendingGreetingIds
+        : withPendingGreeting(state.pendingGreetingIds, deviceId, awaitsGreeting({ role: device.role, online }));
+      return { devices: next, pendingGreetingIds };
     }),
+
+  setDeviceGreeted: (deviceId) =>
+    set((state) => (state.pendingGreetingIds.has(deviceId)
+      ? { pendingGreetingIds: withPendingGreeting(state.pendingGreetingIds, deviceId, false) }
+      : state)),
+
+  setThisPCStartingId: (deviceId) =>
+    set((state) => (state.thisPCStartingId === deviceId ? state : { thisPCStartingId: deviceId })),
 
   appendMessage: (sessionId, message) => {
     // pending_input is optimistic, transient UI — never persist it.
@@ -976,6 +1015,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
     vapidPublicKey: null,
   relayVersion: null,
     deviceAgents: new Map(),
+    pendingGreetingIds: new Set(),
     deviceVersions: new Map(),
     deviceUsage: new Map(),
     usageRefreshes: new Map(),

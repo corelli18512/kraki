@@ -14,6 +14,7 @@ import { wsClient } from './lib/ws-client';
 import { desktopNeedsYou } from './lib/desktop-needs-you';
 import { attentionCount } from './lib/session-status';
 import { desktop, desktopCredentials, isDesktop } from './lib/desktop';
+import { watchThisPCPresence } from './lib/this-pc-presence';
 import { ConnectPhoneHost } from './components/devices/ConnectPhoneCard';
 import { UsagePanel } from './components/usage/UsagePanel';
 import { VoiceConsentHost } from './components/chat/Voice';
@@ -121,6 +122,10 @@ export function App() {
     desktop.setNeedsYou(list);
     // Reasons are localized: resend when the language changes.
   }, [sessions, previews, language]);
+
+  // Kraki for Windows: this PC's sessions read "starting" while its service
+  // goes online (never in a browser).
+  useEffect(() => (desktop?.builtIn ? watchThisPCPresence(desktop.builtIn) : undefined), []);
 
   // Clicking a desktop notification opens its session.
   useEffect(() => desktop?.onOpenSession((sid) => {

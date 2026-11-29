@@ -917,12 +917,12 @@
         }
       }
     },
-    "%@ is offline — message will deliver when it reconnects." : {
+    "%@ is offline — messages will be sent when it reconnects" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 已离线，将在重新连接后发送消息。"
+            "value" : "%@ 已离线 — 重新连接后将发送消息"
           }
         }
       }
@@ -4152,12 +4152,12 @@
         }
       }
     },
-    "Device is offline — message will deliver when it reconnects." : {
+    "Device is offline — messages will be sent when it reconnects" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设备已离线，将在重新连接后发送消息。"
+            "value" : "设备已离线 — 重新连接后将发送消息"
           }
         }
       }
@@ -12303,6 +12303,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要保存聊天中的图片，请在“设置”中允许 Kraki 添加照片。"
+          }
+        }
+      }
+    },
+    "Status unknown" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态未知"
+          }
+        }
+      }
+    },
+    "Starting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动"
+          }
+        }
+      }
+    },
+    "starting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动"
+          }
+        }
+      }
+    },
+    "Computers" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑"
+          }
+        }
+      }
+    },
+    "%@ is starting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在启动"
+          }
+        }
+      }
+    },
+    "This Mac is starting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 正在启动"
+          }
+        }
+      }
+    },
+    "This Mac is starting…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 正在启动…"
+          }
+        }
+      }
+    },
+    "%@ is starting — messages will be sent when it's online" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在启动 — 上线后将发送消息"
+          }
+        }
+      }
+    },
+    "This Mac is starting — messages will be sent when it's online" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 正在启动 — 上线后将发送消息"
           }
         }
       }

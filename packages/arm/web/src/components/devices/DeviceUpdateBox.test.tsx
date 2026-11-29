@@ -129,6 +129,19 @@ it('Kraki for Windows that may be updated remotely: the Update button', () => {
   expect(commands.updateDevice).toHaveBeenCalledWith('pc');
 });
 
+// Mockup v2: before this page load's auth_ok the persisted "offline" is
+// stale; the hint says what Update does, not "Available when … is online".
+it('remote update: "Available when … is online" only for a computer known to be offline', () => {
+  const offline = { ...device, online: false };
+  useStore.setState({ devices: new Map([[offline.id, offline]]) });
+  useStore.getState().setDeviceUpdate('pc', { installedVia: 'windows-app', current: '0.1.11', latest: '0.1.12', remote: true });
+  render(<DeviceUpdateBox device={offline} />);
+  expect(screen.queryByText('Available when My PC is online.')).toBeNull();
+  expect(screen.getByText('Kraki restarts on My PC; about a minute.')).toBeInTheDocument();
+  act(() => { useStore.getState().setDevices([offline]); });
+  expect(screen.getByText('Available when My PC is online.')).toBeInTheDocument();
+});
+
 // Review P2-5: Kraki for Mac/Windows name app versions in from/to; the
 // greeting's version is the built-in tentacle's and never matches them.
 it('Kraki for Windows back online after the wait: decided from the app version it reports', () => {

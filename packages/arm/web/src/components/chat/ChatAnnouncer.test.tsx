@@ -25,3 +25,18 @@ it('announces a reply and a permission request in the open conversation, not the
   act(() => { useStore.getState().setSessionPreview('s', { text: 'Run npm test?', type: 'permission', timestamp: '' }); });
   expect(live).toHaveTextContent('Waiting for approval: Run npm test?');
 });
+
+// Mockup v2: before this page load's auth_ok the persisted "offline" is stale;
+// it must not swallow a reply's announcement as if the computer were offline.
+it('announces a reply while presence is not known yet (the stale list says offline)', () => {
+  useStore.getState().reset();
+  useStore.setState({ devices: new Map([['d', { id: 'd', name: 'Mac', role: 'tentacle', online: false }]]) });
+  useStore.getState().upsertSession({ id: 's', deviceId: 'd', agent: 'pi', state: 'active', messageCount: 1 });
+  render(<ChatAnnouncer sessionId="s" />);
+  const live = screen.getByTestId('chat-announcer');
+  act(() => {
+    useStore.getState().upsertSession({ ...useStore.getState().sessions.get('s')!, state: 'idle' });
+    useStore.getState().setSessionPreview('s', { text: 'Done.', type: 'agent', timestamp: '' });
+  });
+  expect(live).toHaveTextContent('Last message from agent: Done.');
+});

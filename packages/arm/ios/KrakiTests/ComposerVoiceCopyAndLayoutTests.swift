@@ -60,9 +60,9 @@ final class ComposerVoiceCopyAndLayoutTests: XCTestCase {
         XCTAssertLessThan(text.distance(from: text.startIndex, to: offline.lowerBound),
                           IOSComposerOfflineNotice.maxNameLength + 5, "the name is shortened before \"offline\"")
         XCTAssertEqual(IOSComposerOfflineNotice.text(deviceName: "Desk"),
-                       String(localized: "Desk is offline — message will deliver when it reconnects."))
+                       String(localized: "Desk is offline — messages will be sent when it reconnects"))
         XCTAssertEqual(IOSComposerOfflineNotice.text(deviceName: nil),
-                       String(localized: "Device is offline — message will deliver when it reconnects."))
+                       String(localized: "Device is offline — messages will be sent when it reconnects"))
     }
 
     /// K-069: the Stop square stays white while it fades out (it turned dark

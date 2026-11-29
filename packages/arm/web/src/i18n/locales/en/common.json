@@ -15,5 +15,12 @@
     "rename": "Rename",
     "continue": "Continue",
     "back": "Back"
+  },
+  "presence": {
+    "unknown": "Status unknown",
+    "unknownStatus": "Unknown",
+    "starting": "Starting…",
+    "computers": "Computers",
+    "connecting": "Connecting…"
   }
 }

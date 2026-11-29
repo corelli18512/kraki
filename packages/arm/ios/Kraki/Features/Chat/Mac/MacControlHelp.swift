@@ -94,13 +94,21 @@ enum MacControlHelp {
         }
     }
 
-    static func primary(_ action: Primary, canSend: Bool, deviceReachable: Bool, deviceName: String?) -> String {
-        let offline = deviceName.map { String(localized: "\($0) is offline") }
+    /// `presence`: why an unreachable computer can't be stopped (it is only
+    /// called offline when it is known to be).
+    static func primary(_ action: Primary, canSend: Bool, deviceReachable: Bool, deviceName: String?,
+                        presence: DevicePresence = .offline) -> String {
+        let unreachable: String = switch presence {
+        case .starting: deviceName.map { String(localized: "\($0) is starting") }
+            ?? String(localized: "This Mac is starting")
+        case .unknown: String(localized: "Connecting…")
+        default: deviceName.map { String(localized: "\($0) is offline") }
             ?? String(localized: "The computer is offline")
+        }
         switch action {
         case let .stop(stopping):
             if stopping { return String(localized: "Stopping…") }
-            return deviceReachable ? String(localized: "Stop the agent") : offline
+            return deviceReachable ? String(localized: "Stop the agent") : unreachable
         case .voiceSend: return String(localized: "Send what you said")
         case .voiceAnswer: return String(localized: "Answer with what you said")
         case .voiceEdit: return voiceEdit
@@ -167,6 +175,36 @@ extension View {
             .help(text)
     }
 }
+/// The note over the composer when its computer can't receive right now.
+enum MacComposerOfflineHint {
+    struct Hint: Equatable {
+        let text: String
+        /// This Mac's own computer coming online: shown with a small spinner.
+        let starting: Bool
+    }
+
+    /// Only a computer known to be offline is called offline: nothing while
+    /// presence is unknown (first sign-in of this launch, the title says
+    /// "Connecting…"); this Mac's own computer while its service is going
+    /// online is "starting".
+    static func hint(presence: DevicePresence, deviceName: String?) -> Hint? {
+        switch presence {
+        case .offline:
+            if let deviceName {
+                return Hint(text: String(localized: "\(deviceName) is offline — messages will be sent when it reconnects"),
+                            starting: false)
+            }
+            return Hint(text: String(localized: "Device is offline — messages will be sent when it reconnects"), starting: false)
+        case .starting:
+            return Hint(text: deviceName.map { String(localized: "\($0) is starting — messages will be sent when it's online") }
+                        ?? String(localized: "This Mac is starting — messages will be sent when it's online"),
+                        starting: true)
+        case .unknown, .online, .awaitingGreeting:
+            return nil
+        }
+    }
+}
+
 extension NSView {
     /// VoiceOver label and tooltip in one call; the tooltip defaults to the label.
     func setAccessibilityLabel(_ label: String, toolTip: String?) {

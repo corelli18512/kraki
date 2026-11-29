@@ -242,6 +242,7 @@ private final class MacFirstMouseTapView: NSView {
 
 struct SessionsSidebarView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.startingComputerId) private var startingComputerId
 
     @Binding var selectedSessionId: String?
 
@@ -435,6 +436,7 @@ struct SessionsSidebarView: View {
         let preview = appState.sessionStore.sessionPreviews[session.id]
         let draft = appState.sessionStore.drafts[session.id]?.collapseWhitespace()
         let hasDraft = draft?.isEmpty == false
+        let presence = appState.devicePresence(session.deviceId, startingComputerId: startingComputerId)
         let status = SessionCardStatus.resolve(
             sessionState: {
                 if case .compacting = appState.messageStore.runtimeStatus(session.id) {
@@ -443,12 +445,17 @@ struct SessionsSidebarView: View {
                 return session.state
             }(),
             previewType: preview?.type,
-            deviceOnline: appState.hasCompletedInitialConnect
-                ? appState.deviceStore.devices[session.deviceId]?.online : nil,
+            deviceOnline: presence == .offline ? false : nil,
             hasDraft: hasDraft
         )
+        // The title tag ("starting") and the ring ("Status unknown") are read too.
+        let presenceLabel: String? = switch presence {
+        case .starting: String(localized: "Starting")
+        case .unknown: String(localized: "Status unknown")
+        default: nil
+        }
         // Like the row: a draft replaces the last sent preview.
-        return [status.accessibilityLabel(isDraft: hasDraft), hasDraft ? draft : preview?.displayText()]
+        return [presenceLabel, status.accessibilityLabel(isDraft: hasDraft), hasDraft ? draft : preview?.displayText()]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
@@ -505,6 +512,7 @@ private let macDraftAccent = Color(hex: 0xC65D5D)
 
 struct MacSidebarSessionRow: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.startingComputerId) private var startingComputerId
     let session: SessionInfo
     let isSelected: Bool
 
@@ -515,6 +523,12 @@ struct MacSidebarSessionRow: View {
     private var preview: SessionPreview? {
         appState.sessionStore.sessionPreviews[session.id]
             ?? appState.sessionStore.archivedPreview(session.id)
+    }
+
+    /// The dot before the machine name and the tag next to the title (as
+    /// on iPhone and web).
+    private var devicePresence: DevicePresence {
+        projection.devicePresence(awaitingGreeting: appState.deviceStore.pendingGreetingIds.contains(session.deviceId))
     }
 
     private var projection: SessionCardProjection {
@@ -530,6 +544,7 @@ struct MacSidebarSessionRow: View {
             pendingInputs: appState.commandSender?.pendingInputs(session.id) ?? [],
             isDeliveryOnline: appState.isFullyOnline,
             presenceKnown: appState.hasCompletedInitialConnect,
+            deviceStarting: session.deviceId == startingComputerId,
             modelName: appState.deviceStore.modelDisplayName(session.model, deviceId: session.deviceId, agent: session.agent)
         )
     }
@@ -582,6 +597,10 @@ struct MacSidebarSessionRow: View {
                 .foregroundStyle(Color.textTitle)
                 .lineLimit(1)
 
+            // "offline" / "starting"; the title truncates first.
+            DevicePresenceTitleTag(presence: devicePresence)
+                .accessibilityIdentifier("mac.sessionRow.presenceTag")
+
             if projection.isPinned {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 8, weight: .bold))
@@ -608,7 +627,8 @@ struct MacSidebarSessionRow: View {
     private var metadataRow: some View {
         SessionCardMetadataRow(machineName: projection.machineName, model: projection.model,
                                effort: projection.effortLabel, sessionId: session.id,
-                               font: .system(size: 10), deviceColor: .textSecondary, modelColor: .textMuted)
+                               font: .system(size: 10), deviceColor: .textSecondary, modelColor: .textMuted,
+                               presence: devicePresence)
     }
 
     @ViewBuilder
@@ -619,7 +639,9 @@ struct MacSidebarSessionRow: View {
             if let previewText = projection.previewText {
                 Text(previewText)
                     .font(.system(size: 11))
-                    .foregroundStyle(projection.isDraft ? macDraftAccent : Color.sessionPreviewText)
+                    // Offline: dimmed with its wifi-off glyph (as iPhone and web).
+                    .foregroundStyle(projection.isDraft ? macDraftAccent
+                                     : projection.status == .offline ? Color.textMuted : Color.sessionPreviewText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {

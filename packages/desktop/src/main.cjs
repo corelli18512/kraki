@@ -513,7 +513,9 @@ appIpc.handle('kraki:diag-request', (event, req) => {
   if (!win || event.sender !== win.webContents) return { status: 0, body: '' };
   return diagHttp.request((url, init) => net.fetch(url, init), req);
 });
-appIpc.handle('kraki:builtin-state', () => builtIn?.state() ?? null);
+// `transition`: the app is bringing the service online (its sessions read
+// "starting" in the window, as on the Mac) or taking it offline.
+appIpc.handle('kraki:builtin-state', async () => (builtIn ? { ...(await builtIn.state()), transition } : null));
 appIpc.handle('kraki:builtin-agents', async () => builtIn.checkAgents((e) => send('kraki:builtin-agent-event', e)));
 appIpc.handle('kraki:builtin-setup', async (_e, opts) => builtIn.setup({
   deviceName: opts?.deviceName,

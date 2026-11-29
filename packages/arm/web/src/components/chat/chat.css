@@ -191,6 +191,8 @@
   font: 600 15px/20px var(--k-font);
 }
 .khead-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.khead-title .khead-spin { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-width: 1.5px; vertical-align: -1px; }
+.khead-title:has(.khead-spin) { display: inline-flex; align-items: center; }
 .khead-mode { position: relative; flex-shrink: 0; }
 .khead-capsule {
   display: flex;
@@ -1302,23 +1304,27 @@
   .ksheet { width: 100%; max-height: 88vh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 
-.kchat-banner {
-  position: absolute;
-  right: 0;
-  left: 0;
-  z-index: 7;
-  margin: 0 auto;
+/* Above the message box, as iPhone's and Mac's composer note: the computer
+ * is offline, or this PC is starting (with a small spinner). Clear of the
+ * jump buttons at the right. */
+.kchat-hint {
+  display: flex;
   width: fit-content;
-  max-width: calc(100% - 32px);
-  padding: 6px 12px;
+  max-width: calc(100% - 2 * var(--k-control) - 24px);
+  align-items: center;
+  gap: 6px;
+  margin: 0 auto 6px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: color-mix(in srgb, #f59e0b 16%, var(--k-bg));
-  color: #b45309;
-  font-size: 12px;
-  font-weight: 500;
-  text-align: center;
+  background: rgba(232, 236, 237, 0.8);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--k-text-2);
+  font: 400 12px/16px var(--k-font);
 }
-.dark .kchat-banner { color: #fbbf24; }
+.dark .kchat-hint { background: rgba(33, 36, 49, 0.8); }
+.kchat-hint span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kchat-hint .kspinner { width: 10px; height: 10px; flex: none; border-width: 1.5px; }
 
 /* A new bubble enters from its side (user: right, agent: left), once. */
 @keyframes kenter-left { from { opacity: 0; transform: translateX(-48px); } to { opacity: 1; transform: none; } }

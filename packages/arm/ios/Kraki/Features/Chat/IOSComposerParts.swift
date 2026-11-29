@@ -174,15 +174,15 @@ struct IOSComposerOfflineNotice: View {
 
     static func text(deviceName: String?) -> String {
         guard var name = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
-            return String(localized: "Device is offline — message will deliver when it reconnects.")
+            return String(localized: "Device is offline — messages will be sent when it reconnects")
         }
         if name.count > maxNameLength { name = String(name.prefix(maxNameLength - 1)) + "…" }
-        return String(localized: "\(name) is offline — message will deliver when it reconnects.")
+        return String(localized: "\(name) is offline — messages will be sent when it reconnects")
     }
 
     /// Before the first sign-in the cached devices carry no live presence (all
     /// restored offline): the computer is not known to be offline, the relay
-    /// may be what is unreachable, and the title says "Signing in…" — so
+    /// may be what is unreachable, and the title says "Connecting…" — so
     /// nothing is blamed (`presenceKnown`).
     static func text(deviceOnline: Bool?, deviceName: String?, presenceKnown: Bool) -> String? {
         guard presenceKnown, deviceOnline != true else { return nil }

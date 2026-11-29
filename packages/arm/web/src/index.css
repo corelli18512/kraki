@@ -280,10 +280,20 @@ body {
   .animate-logo-reveal, .animate-fade-up, .animate-fade-up-d2, .animate-fade-up-d3 { animation: none; opacity: 1; }
 }
 
+/* A computer's presence dot outside the session rows (DevicePresenceDot with
+ * `k-pdot`): the same five states as `.ksr-devdot` (lib/device-presence). */
+.k-pdot { position: relative; display: inline-block; width: 6px; height: 6px; flex-shrink: 0; box-sizing: border-box; border-radius: 50%; background: #94a3b8; }
+.k-pdot.is-lg { width: 8px; height: 8px; }
+.k-pdot.is-online { background: #34d399; }
+.k-pdot.is-greeting { background: #fbbf24; }
+.k-pdot.is-unknown { border: 1px solid var(--color-text-muted); background: transparent; }
+.k-pdot.is-starting { background: transparent; }
+.k-pdot.is-starting .kspinner { position: absolute; top: -1px; left: -1px; width: calc(100% + 2px); height: calc(100% + 2px); border-style: solid; border-width: 1.5px; border-color: color-mix(in srgb, var(--color-text-muted) 35%, transparent); border-top-color: var(--color-text-secondary); }
+
 /* Forced colours (Windows high contrast) replace backgrounds, which erased the
  * status dots (unread, online/offline): keep their own colours. */
 @media (forced-colors: active) {
-  .ksr-unread, .ksr-devdot, .ns-dot, .ksi-online-dot, .kp-offline-dot,
+  .ksr-unread, .ksr-devdot, .ns-dot, .ksi-online-dot, .kp-offline-dot, .k-pdot,
   span.rounded-full.h-2.w-2, span.rounded-full.h-1\.5.w-1\.5, i.rounded-full.h-1\.5.w-1\.5 { forced-color-adjust: none; }
 }
 

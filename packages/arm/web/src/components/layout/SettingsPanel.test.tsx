@@ -208,7 +208,7 @@ describe('SettingsPanel native preferences parity', () => {
       ['self', { id: 'self', name: 'This browser', role: 'app', online: false }],
       ['peer', { id: 'peer', name: 'Other browser', role: 'app', online: true }],
       ['old', { id: 'old', name: 'Old phone', role: 'app', online: false }],
-    ]) });
+    ]), presenceKnown: true });
     open(); tab('Devices');
     expect(screen.getByText('Other browser')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Remove…' })).toHaveLength(1);
@@ -217,12 +217,61 @@ describe('SettingsPanel native preferences parity', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(commands.removeDevice).toHaveBeenCalledWith('old');
   });
+  it('shows presence as unknown (hollow ring) until this page load\'s auth_ok, then online/offline dots', () => {
+    useStore.setState({ devices: new Map([
+      ['z', { id: 'z', name: 'Zulu', role: 'tentacle', online: true }],
+      ['a', { id: 'a', name: 'Alpha', role: 'tentacle', online: false, lastSeen: new Date().toISOString() }],
+    ]) });
+    const { container } = open(); tab('Devices');
+    expect(container.querySelectorAll('.k-pdot.is-unknown')).toHaveLength(2);
+    expect(screen.getAllByText('Status unknown')).toHaveLength(2);
+    expect(container.querySelector('.k-pdot.is-offline')).toBeNull();
+    // Nothing that calls it offline: no stale "Last online", no Remove.
+    expect(screen.queryByText('Last online today')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove…' })).toBeNull();
+    tab('About');
+    expect([...container.querySelectorAll('.kp-diagnostic')].map((row) => row.textContent)).toContain('ALPHAKraki');
+    tab('Devices');
+    act(() => { useStore.getState().setDevices([...useStore.getState().devices.values()]); });
+    expect(container.querySelector('.k-pdot.is-unknown')).toBeNull();
+    expect(container.querySelectorAll('.k-pdot.is-offline')).toHaveLength(1);
+    expect(screen.getByText('Last online today')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove…' })).toBeInTheDocument();
+  });
+  it('Devices: says "Status unknown" before auth_ok and "Starting…" for this PC, like Mac Settings › Devices', () => {
+    useStore.setState({ devices: new Map([
+      ['z', { id: 'z', name: 'Zulu', role: 'tentacle', online: true }],
+      ['pc', { id: 'pc', name: 'This PC', role: 'tentacle', online: false }],
+    ]), thisPCStartingId: 'pc' });
+    const { container } = open(); tab('Devices');
+    const row = (name: string) => [...container.querySelectorAll('.kp-device')].find((r) => r.textContent?.includes(name));
+    expect(row('Zulu')).toHaveTextContent('Status unknown');
+    expect(row('This PC')).toHaveTextContent('Starting…');
+    // Read once: the trailing text, not the dot as well.
+    expect(screen.queryByRole('img', { name: 'Status unknown' })).toBeNull();
+    act(() => { useStore.getState().setDevices([...useStore.getState().devices.values()]); });
+    expect(row('Zulu')).not.toHaveTextContent('Status unknown');
+    expect(row('This PC')).toHaveTextContent('Starting…');
+  });
+  it('Devices: an online phone or browser is green after auth_ok; only a computer is amber until its greeting', () => {
+    useStore.getState().setDevices([
+      { id: 'z', name: 'Zulu', role: 'tentacle', online: true },
+      { id: 'b', name: 'Browser', role: 'app', online: true },
+    ]);
+    const { container } = open(); tab('Devices');
+    const dot = (name: string) => [...container.querySelectorAll('.kp-device')]
+      .find((row) => row.textContent?.includes(name))?.querySelector('.k-pdot');
+    expect(dot('Browser')).toHaveClass('is-online');
+    expect(dot('Zulu')).toHaveClass('is-greeting');
+    act(() => { useStore.getState().setDeviceGreeted('z'); });
+    expect(dot('Zulu')).toHaveClass('is-online');
+  });
   it('shows offline last-online metadata and sorts About diagnostics with offline suffixes', () => {
     useStore.setState({ devices: new Map([
       ['z', { id: 'z', name: 'Zulu', role: 'tentacle', online: true }],
       ['a', { id: 'a', name: 'Alpha', role: 'tentacle', online: false, lastSeen: new Date().toISOString() }],
       ['b', { id: 'b', name: 'Browser', role: 'app', online: true, lastSeen: new Date().toISOString() }],
-    ]), deviceVersions: new Map([['a', '0.38.7'], ['z', '0.38.8']]) });
+    ]), deviceVersions: new Map([['a', '0.38.7'], ['z', '0.38.8']]), presenceKnown: true });
     const { container } = open(); tab('Devices');
     expect(screen.getAllByText('Last online today')).toHaveLength(1);
     expect(container.querySelectorAll('.kp-device')).toHaveLength(3);
@@ -234,7 +283,7 @@ describe('SettingsPanel native preferences parity', () => {
     useStore.setState({ devices: new Map([
       ['a', { id: 'a', name: 'Alpha', role: 'tentacle', online: false }],
       ['z', { id: 'z', name: 'Zulu', role: 'tentacle', online: true }],
-    ]) });
+    ]), presenceKnown: true });
     const { container } = open(); tab('About');
     const rows = [...container.querySelectorAll('.kp-diagnostic')].map((row) => row.textContent);
     expect(rows.some((row) => row?.startsWith('BACKGROUND SERVICE'))).toBe(false);

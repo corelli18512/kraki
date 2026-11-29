@@ -252,6 +252,7 @@
     "device": "Device",
     "info": "Session Info",
     "offline": "{{device}} is offline — messages will be sent when it reconnects",
+    "deviceStarting": "{{device}} is starting — messages will be sent when it's online",
     "new": "New Session"
   },
   "sessionCard": {

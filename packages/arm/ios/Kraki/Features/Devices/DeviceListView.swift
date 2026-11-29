@@ -57,8 +57,30 @@ struct DeviceListView: View {
 
     private var deviceList: some View {
         let sameName = Self.sameNameDeviceIds(tentacles)
+        // Before this launch's first sign-in nobody is known to be online or
+        // offline: one "Computers" group instead of Online/Offline.
+        let presenceKnown = appState.hasCompletedInitialConnect
         return List {
-            if !onlineDevices.isEmpty {
+            if !presenceKnown {
+                Section {
+                    ForEach(tentacles) { device in
+                        NavigationLink(value: DeviceNavID(id: device.id)) {
+                            DeviceRow(
+                                device: device,
+                                isSelf: device.id == appState.deviceId,
+                                hasGreeting: false,
+                                sharesName: sameName.contains(device.id)
+                            )
+                        }
+                    }
+                } header: {
+                    Text("Computers")
+                } footer: {
+                    sameNameHint(sameName)
+                }
+            }
+
+            if presenceKnown, !onlineDevices.isEmpty {
                 Section {
                     ForEach(onlineDevices) { device in
                         NavigationLink(value: DeviceNavID(id: device.id)) {
@@ -77,7 +99,7 @@ struct DeviceListView: View {
                 }
             }
 
-            if !offlineDevices.isEmpty {
+            if presenceKnown, !offlineDevices.isEmpty {
                 Section {
                     ForEach(offlineDevices) { device in
                         NavigationLink(value: DeviceNavID(id: device.id)) {
@@ -168,26 +190,31 @@ private struct DeviceRow: View {
     /// Another computer has the same name: show a short id to tell them apart.
     var sharesName = false
 
-    private var dotColor: Color {
+    private var presence: DevicePresence {
+        // Not known yet (no sign-in in this launch): a hollow ring.
+        if !appState.hasCompletedInitialConnect { return .unknown }
         // When the iOS client itself is not connected to the relay we
         // can't trust any device's online state — show everything in
         // warning orange to make the staleness visible.
-        if !appState.isFullyOnline { return Color(hex: 0xFBBF24) }
-        if device.online && hasGreeting { return Color(hex: 0x34D399) }
-        if device.online { return Color(hex: 0xFBBF24) }
-        return Color(hex: 0x94A3B8)
+        if !appState.isFullyOnline { return .awaitingGreeting }
+        if device.online { return hasGreeting ? .online : .awaitingGreeting }
+        return .offline
     }
 
     var body: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(dotColor)
-                .frame(width: 8, height: 8)
+            DevicePresenceDot(presence: presence, size: 8)
 
             Text(verbatim: device.name)
                 .font(.body)
 
             Spacer()
+
+            if let detail = presence.listDetail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
             if sharesName {
                 Text(verbatim: String(device.id.suffix(6)))

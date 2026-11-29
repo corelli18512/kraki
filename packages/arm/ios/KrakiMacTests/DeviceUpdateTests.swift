@@ -19,6 +19,17 @@ final class DeviceUpdateTests: XCTestCase {
         XCTAssertFalse(DevicesPane.canRemove(mac, appDeviceId: "app", thisMacDeviceId: "mac"))
     }
 
+    /// Before the first status poll this Mac's id comes only from the local
+    /// Kraki's device id, and its row says "Starting…": no "Remove…" on it.
+    func testDevicesPaneDoesNotOfferRemoveOnThisMacWhileItIsStarting() {
+        var starting = tentacle("local"); starting.online = false
+        XCTAssertFalse(DevicesPane.canRemove(starting, appDeviceId: "app", thisMacDeviceId: nil,
+                                             startingComputerId: "local"))
+        var other = tentacle("old-pc"); other.online = false
+        XCTAssertTrue(DevicesPane.canRemove(other, appDeviceId: "app", thisMacDeviceId: nil,
+                                            startingComputerId: "local"))
+    }
+
     func testVersionCompare() {
         XCTAssertTrue(KrakiVersion.isNewer("0.36.0", than: "0.35.12"))
         XCTAssertTrue(KrakiVersion.isNewer("0.35.12", than: "0.35.10-poc"))

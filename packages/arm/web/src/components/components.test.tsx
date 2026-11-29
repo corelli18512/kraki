@@ -98,7 +98,8 @@ describe('SessionRow', () => {
     unmount();
     useStore.getState().setDevices([{ id: 'd1', name: 'MacBook', role: 'tentacle', online: false }]);
     row();
-    expect(screen.queryByText('offline')).not.toBeInTheDocument();
+    // The same title tag as iPhone and Mac (mockup v2), with the wifi-off glyph.
+    expect(screen.getByText('offline')).toBeInTheDocument();
     expect(screen.getByLabelText('Offline')).toBeInTheDocument();
   });
 

@@ -17,6 +17,9 @@ export interface BuiltInState {
   relayState: string | null;
   cliDaemon: boolean;
   cliLogin: boolean;
+  /** The shell is bringing the service online / taking it offline (tray
+   *  "going online…"). Absent in older shells. */
+  transition?: 'starting' | 'stopping' | null;
 }
 
 export type AgentCheckEvent =

@@ -143,6 +143,7 @@ describe('DashboardPage', () => {
 
   it('asks what to work on first when there are no sessions yet', () => {
     useStore.getState().setStatus('connected');
+    useStore.getState().setDevices([]); // auth_ok: presence is known
     renderWithRoute('/', <DashboardPage />);
     expect(screen.getByText('What should we work on first?')).toBeInTheDocument();
     expect(screen.getByText('No computer is online. Open Kraki on a computer to start a session there.')).toBeInTheDocument();
