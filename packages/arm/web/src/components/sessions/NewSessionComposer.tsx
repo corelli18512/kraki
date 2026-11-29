@@ -22,6 +22,8 @@ import { newSessionContext } from '../../lib/voice/context';
 import './new-session.css';
 import { updateComposerScrollFade } from '../chat/Composer';
 import { isImeComposing } from '../../lib/ime';
+import { useDevicePresence } from '../../lib/device-presence';
+import { DevicePresenceDot } from './DevicePresenceViews';
 
 const LAST_DEVICE_KEY = 'kraki:last-device';
 const AGENT_PREF_KEY = 'kraki:last-agent-by-device';
@@ -177,7 +179,7 @@ function ChoiceSection({ title, children }: { title?: string; children: React.Re
 export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   placeholder?: string; minRows?: number; onCreated?: () => void;
 }) {
-  const { t } = useTranslation('sessions');
+  const { t } = useTranslation(['sessions', 'common']);
   const devices = useStore((s) => s.devices);
   const deviceAgents = useStore((s) => s.deviceAgents);
   const localId = useThisPCDeviceId();
@@ -186,6 +188,10 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   const tentacles = useMemo(() => [...devices.values()].filter((d) => d.role === 'tentacle'), [devices]);
   const online = useMemo(() => tentacles.filter((d) => d.online), [tentacles]);
   const offline = useMemo(() => tentacles.filter((d) => !d.online), [tentacles]);
+  // Before this page load's auth_ok nobody is known to be online or offline:
+  // one "Computers" group with rings, no offline hint (as iPhone and Mac).
+  const presenceKnown = useStore((s) => s.presenceKnown);
+  const startingId = useStore((s) => s.thisPCStartingId);
 
   const text = useStore((s) => s.drafts.get(NEW_SESSION_DRAFT_ID) ?? '');
   const setDraft = useStore((s) => s.setDraft);
@@ -205,6 +211,7 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   const device = tentacles.find((d) => d.id === deviceId);
+  const devicePresenceNow = useDevicePresence(deviceId || undefined);
   const agents = deviceAgents.get(deviceId);
   const agentList = agents ?? [];
   const availability = agentAvailability(device, agents);
@@ -351,12 +358,28 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
         <div className="ns-bar">
           <div className="ns-pill-wrap">
             <PillButton open={openPill === 'device'} onOpen={() => setOpenPill('device')} testId="new-session-device" title={device?.name}>
-              <span className="ns-dot" style={{ background: device?.online ? '#34D399' : 'var(--color-text-muted)' }} />
+              {device
+                ? <DevicePresenceDot presence={devicePresenceNow} className="k-pdot" />
+                : <span className="ns-dot" style={{ background: 'var(--color-text-muted)' }} />}
               <span className="ns-pill-text">{deviceLabel}</span>
             </PillButton>
             {openPill === 'device' && (
               <Popover onClose={close}>
                 <DeviceList>
+                {!presenceKnown ? (
+                  <ChoiceSection title={t('common:presence.computers')}>
+                    {tentacles.map((d) => (
+                      <ChoiceRow
+                        key={d.id}
+                        title={d.id === localId ? localName : d.name}
+                        detail={d.id === localId ? d.name : null}
+                        selected={d.id === deviceId}
+                        mark={<DevicePresenceDot presence={d.id === startingId ? 'starting' : 'unknown'} className="k-pdot" />}
+                        onClick={() => { setDeviceId(d.id); userPickedDevice.current = true; close(); }}
+                      />
+                    ))}
+                  </ChoiceSection>
+                ) : <>
                 <ChoiceSection title={t('composer.online')}>
                   {online.map((d) => (
                     <ChoiceRow
@@ -377,6 +400,7 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
                     {offline.length > 6 && <div className="ns-more">{t('composer.moreOffline', { count: offline.length - 6 })}</div>}
                   </ChoiceSection>
                 )}
+                </>}
                 </DeviceList>
               </Popover>
             )}
@@ -458,6 +482,7 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
         </div>
       </div>
       <StatusLine
+        presenceKnown={presenceKnown}
         starting={starting}
         anyOnline={online.length > 0}
         availability={availability}
@@ -468,13 +493,16 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   );
 }
 
-function StatusLine({ starting, anyOnline, availability, deviceName, isThisPC }: {
-  starting: boolean; anyOnline: boolean; availability: AgentAvailability; deviceName?: string; isThisPC: boolean;
+function StatusLine({ presenceKnown, starting, anyOnline, availability, deviceName, isThisPC }: {
+  presenceKnown: boolean; starting: boolean; anyOnline: boolean; availability: AgentAvailability; deviceName?: string; isThisPC: boolean;
 }) {
   const { t } = useTranslation('sessions');
   if (starting) {
     return <div className="ns-hint" role="status"><span className="ns-spinner" />{deviceName === undefined ? t('composer.startingUnknown') : t('composer.starting', { deviceName })}</div>;
   }
+  // Before this page load's auth_ok nobody is known to be offline (the
+  // sidebar says "Connecting…").
+  if (!presenceKnown) return null;
   if (!anyOnline) {
     return <div className="ns-hint"><MoonStar className="ns-hint-icon" />{t('composer.noComputers')}</div>;
   }

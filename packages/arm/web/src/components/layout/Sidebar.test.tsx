@@ -256,16 +256,35 @@ describe('Sidebar menus from the keyboard (K-212)', () => {
     expect(screen.getByRole('status')).toBe(status);
     expect(status).toHaveTextContent('Connecting…');
   });
-  it('narrow: the reconnecting spinner is announced through a live region that stays mounted', () => {
+  it('narrow: like iPhone, "Connecting…" with its spinner replaces the name, announced through a live region that stays mounted', () => {
     viewport.narrow = true;
     const view = render(<MemoryRouter><Sidebar /></MemoryRouter>);
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('');
+    expect(document.querySelector('.ksb-wordmark')).toHaveTextContent('KRAKI');
     connection.reconnecting = true;
     view.rerender(<MemoryRouter><Sidebar /></MemoryRouter>);
     expect(screen.getByRole('status')).toBe(status);
-    expect(status).toHaveTextContent('Connecting');
-    expect(document.querySelector('.ksb-hero .kspinner')).toHaveAttribute('aria-hidden');
+    expect(status).toHaveTextContent('Connecting…');
+    const header = screen.getByTestId('sidebar-connecting-header');
+    expect(header).toHaveTextContent('Connecting…');
+    expect(header).toHaveAttribute('aria-hidden');
+    expect(header.querySelector('.kspinner')).not.toBeNull();
+    expect(document.querySelector('.ksb-wordmark')).toBeNull();
+  });
+  it('wide: "Connecting…" with its spinner sits in a notice at the bottom, over the list (as on Mac), not at the top', () => {
+    const view = render(<MemoryRouter><Sidebar /></MemoryRouter>);
+    expect(screen.queryByTestId('sidebar-connecting-notice')).toBeNull();
+    connection.reconnecting = true;
+    view.rerender(<MemoryRouter><Sidebar /></MemoryRouter>);
+    const notice = screen.getByTestId('sidebar-connecting-notice');
+    expect(notice).toHaveTextContent('Connecting…');
+    expect(notice.querySelector('.kspinner')).not.toBeNull();
+    // After the list, not between the search bar and the list.
+    const scroll = document.querySelector('.ksb.is-wide .ksb-scroll')!;
+    expect(scroll.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scroll).toHaveClass('has-notice');
+    expect(document.querySelector('.ksb-top + .ksb-status')).toBeNull();
   });
   it('the + button starts a session, so it does not claim to open a menu', () => {
     render(<MemoryRouter><Sidebar /></MemoryRouter>);

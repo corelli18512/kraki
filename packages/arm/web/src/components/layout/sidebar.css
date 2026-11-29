@@ -120,6 +120,14 @@
 
 .ksb-status { display: flex; align-items: center; gap: 6px; padding: 2px 16px 6px; color: #b45309; font-size: 12px; }
 .ksb-spin { width: 12px; height: 12px; }
+/* Wide: "Connecting…" over the bottom of the list, like the Mac sidebar's
+ * notice (MacConnectionNoticeRow); the last row can scroll above it. */
+.ksb-notice { position: absolute; right: 0; bottom: 0; left: 0; z-index: 2; display: flex; height: 26px; align-items: center; gap: 7px; padding: 0 14px; border-top: 0.5px solid var(--s-border); background: color-mix(in srgb, var(--s-fill) 60%, var(--s-bg)); color: var(--s-text-2); font-size: 11px; font-weight: 500; }
+.ksb-notice .ksb-spin { width: 11px; height: 11px; }
+.ksb-scroll.has-notice { padding-bottom: 26px; }
+/* Narrow: like iPhone, "Connecting…" with its spinner in place of the name. */
+.ksb-connecting { display: inline-flex; min-height: 24px; align-items: center; gap: 7px; color: var(--s-text-2); font-size: 17px; font-weight: 600; }
+.ksb-connecting .ksb-spin { width: 14px; height: 14px; }
 .ksb-footer { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-top: 0.5px solid var(--s-border); }
 .ksb-footer > :first-child { min-width: 0; flex: 1; }
 .ksb-noresults { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--s-text-2); font-size: 13px; text-align: center; }
@@ -171,7 +179,11 @@
 .ksr-title { min-width: 0; overflow: hidden; color: var(--s-title); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ksr.is-wide .ksr-title { font-size: 13px; line-height: 17px; }
 .ksr.is-narrow .ksr-title { font-size: 18px; line-height: 22px; }
-.ksr-offline { flex-shrink: 0; padding: 0 5px; border-radius: 6px; background: var(--s-fill); color: var(--s-text-2); font-size: 9px; font-weight: 500; }
+.ksr-offline { flex-shrink: 0; padding: 0 5px; border-radius: 6px; background: var(--s-fill); color: var(--s-text-2); font-size: 9px; font-weight: 500; line-height: 13px; }
+/* This PC's service going online: a tinted "starting" tag with a tiny spinner. */
+.ksr-offline.is-starting { display: inline-flex; align-items: center; gap: 3px; background: color-mix(in srgb, #1d4ed8 14%, transparent); color: #1d4ed8; }
+.dark .ksr-offline.is-starting { background: color-mix(in srgb, #93c5fd 18%, transparent); color: #93c5fd; }
+.ksr-offline.is-starting .kspinner { width: 7px; height: 7px; border-width: 1.5px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .ksr-pin { width: 10px; height: 10px; flex-shrink: 0; color: var(--s-brand); fill: currentColor; }
 .ksr-spacer { flex: 1; }
 .ksr-unread { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: #ef4444; }
@@ -181,15 +193,23 @@
 .ksr.is-wide .ksr-time { font-size: 10px; }
 .ksr-line2 { gap: 5px; color: var(--s-text-2); }
 .ksr.is-wide .ksr-line2 { font-size: 10px; line-height: 15px; min-height: 15px; }
-.ksr.is-wide .ksr-devdot, .ksr.is-wide .ksr-offline { display: none; }
 .ksr.is-wide .ksr-machine { flex-shrink: 0; max-width: 100%; }
 .ksr.is-wide .ksr-model { direction: rtl; text-align: left; unicode-bidi: isolate; }
 .ksr-effort { flex-shrink: 0; color: var(--s-text-3); }
 .ksr.is-narrow .ksr-line2 { font-size: 12px; line-height: 16px; }
-.ksr-devdot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--s-text-3); }
+/* A computer's presence before its name, the same in both layouts and on
+ * iPhone/Mac (lib/device-presence): green online, amber greeting pending, gray
+ * offline, a hollow ring unknown (before this page load's auth_ok), a small
+ * spinner while this PC's service is starting. One 6px slot for all of them. */
+.ksr-devdot { position: relative; width: 6px; height: 6px; flex-shrink: 0; box-sizing: border-box; border-radius: 50%; background: var(--s-text-3); }
 .ksr-devdot.is-online { background: #10b981; }
-/* Presence not known yet (before this page load's auth_ok): a hollow ring, not the offline gray. */
-.ksr-devdot.is-unknown { box-sizing: border-box; border: 1px solid var(--s-text-3); background: transparent; }
+.ksr-devdot.is-greeting { background: #fbbf24; }
+.ksr-devdot.is-unknown { border: 1px solid var(--s-text-3); background: transparent; }
+.ksr-devdot.is-starting { background: transparent; }
+.ksr-devdot.is-starting .kspinner { position: absolute; top: -1px; left: -1px; width: 8px; height: 8px; border-width: 1.5px; }
+.ksr-device { display: inline-flex; min-width: 0; align-items: center; gap: 5px; }
+.ksr.is-wide .ksr-device { flex-shrink: 0; max-width: 100%; }
+.ksr.is-wide .ksr-device .ksr-machine { flex-shrink: 1; }
 .ksr-machine, .ksr-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ksr-model { color: var(--s-text-3); }
 .ksr-sep { width: 1px; height: 9px; flex-shrink: 0; background: var(--s-border); }
@@ -206,6 +226,8 @@
 .ksr-mini { width: 10px; height: 10px; border-width: 1.5px; }
 .ksr-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ksr-preview.is-empty { color: var(--s-text-3); font-style: italic; }
+/* Offline: the preview is dimmed with its wifi-off glyph (as iPhone and Mac). */
+.ksr-line3.is-offline .ksr-preview { color: var(--s-text-3); }
 .ksr-dots { display: inline-flex; width: 14px; flex-shrink: 0; justify-content: center; gap: 2px; }
 .ksr-dots i { width: 3px; height: 3px; border-radius: 50%; background: var(--s-brand); animation: ktyping 1.2s infinite ease-in-out; }
 .ksr-dots i:nth-child(2) { animation-delay: 0.15s; }

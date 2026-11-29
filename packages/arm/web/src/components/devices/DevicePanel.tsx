@@ -9,6 +9,8 @@ import { displayVersion } from '../../lib/device-update';
 import { desktop } from '../../lib/desktop';
 import { DeviceUpdateBox } from './DeviceUpdateBox';
 import { DeviceNameEditor } from './DeviceNameEditor';
+import { DevicePresenceDot } from '../sessions/DevicePresenceViews';
+import { useDevicePresence } from '../../lib/device-presence';
 
 function formatDate(iso?: string): string {
   if (!iso) return '—';
@@ -37,7 +39,7 @@ export function DevicePanel({
   onSelectSession: (id: string) => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation('devices');
+  const { t } = useTranslation(['devices', 'common']);
   const deviceUpdates = useStore((s) => s.deviceUpdates);
   const deviceVersions = useStore((s) => s.deviceVersions);
   const shownVersion = displayVersion(device.id, deviceUpdates, deviceVersions) ?? version;
@@ -51,25 +53,16 @@ export function DevicePanel({
   const sessions = useStore((s) => s.sessions);
 
   const deviceSessions = [...sessions.values()].filter((s) => s.deviceId === device.id);
-  const canRemove = builtInKnown && !device.online && !isCurrentDevice && device.id !== builtInId;
-  const hasGreeting = models && models.length > 0;
-
-  // Before this page load's auth_ok the persisted presence is stale: unknown.
+  // Before this page load's auth_ok the persisted presence is stale:
+  // unknown (ring, no Remove, "—" for Last online); this PC "starting" while
+  // its service goes online (lib/device-presence).
   const presenceKnown = useStore((s) => s.presenceKnown);
-  const statusDot = !presenceKnown
-    ? 'k-presence-unknown'
-    : device.online && hasGreeting
-      ? 'bg-emerald-400'
-      : device.online
-        ? 'animate-pulse bg-amber-400'
-        : 'bg-slate-400';
-  const statusLabel = !presenceKnown
-    ? t('panel.unknown')
-    : device.online && hasGreeting
-      ? t('panel.online')
-      : device.online
-        ? t('panel.connecting')
-        : t('panel.offline');
+  const presence = useDevicePresence(device.id);
+  const canRemove = presenceKnown && builtInKnown && !device.online && !isCurrentDevice && device.id !== builtInId;
+  const statusLabel = presence === 'unknown' ? t('panel.unknown')
+    : presence === 'starting' ? t('common:presence.starting')
+      : presence === 'awaitingGreeting' ? t('panel.connecting')
+        : presence === 'online' ? t('panel.online') : t('panel.offline');
 
   const handleRemove = () => {
     wsClient.removeDevice(device.id);
@@ -89,7 +82,7 @@ export function DevicePanel({
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
           </svg>
         </button>
-        <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot}`} />
+        <DevicePresenceDot presence={presence} className="k-pdot is-lg" />
         <h2 className="flex min-w-0 text-sm font-semibold text-text-primary"><DeviceNameEditor device={device} /></h2>
         <span className="text-[11px] text-text-muted">{statusLabel}</span>
         {isCurrentDevice && (
@@ -110,7 +103,7 @@ export function DevicePanel({
           </div>
           <div className="flex justify-between text-[11px]">
             <span className="text-text-muted">{t('panel.lastOnline')}</span>
-            <span className="text-text-secondary">{device.online ? t('panel.now') : formatDate(device.lastSeen)}</span>
+            <span className="text-text-secondary">{!presenceKnown ? '—' : device.online ? t('panel.now') : formatDate(device.lastSeen)}</span>
           </div>
           {shownVersion && (
             <div className="flex justify-between text-[11px]">

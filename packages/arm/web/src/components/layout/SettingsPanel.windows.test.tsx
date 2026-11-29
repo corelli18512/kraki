@@ -151,7 +151,7 @@ describe('SettingsPanel Windows-scoped rounded design', () => {
       ['self', { id: 'self', name: 'This app', role: 'app', online: false }],
       ['pc', { id: 'pc', name: 'Test PC', role: 'tentacle', online: false }],
       ['old', { id: 'old', name: 'Old phone', role: 'app', online: false }],
-    ]) });
+    ]), presenceKnown: true });
     render(<SettingsPanel open onClose={vi.fn()} />);
     await screen.findByRole('switch', { name: 'Open Kraki at login' });
     tab('Devices');

@@ -37,16 +37,19 @@ describe('SessionRow Mac sidebar', () => {
     row();
     expect(screen.getByLabelText(label)).toHaveClass('ksr-attention', 'text-amber-600');
   });
-  it('uses a small model avatar, effort, createdAt fallback, and no offline title pill', () => {
+  it('uses a small model avatar, effort, createdAt fallback, and the offline title tag and dot (mockup v2)', () => {
     useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]);
     const { container } = row();
     expect(container.querySelector('[data-model-family="DeepSeek"]')).toBeInTheDocument();
     expect(container.querySelector('.h-7.w-7')).toBeInTheDocument();
     expect(screen.getByText('· low')).toBeInTheDocument();
     expect(screen.getByText(sessionTimeLabel(session.createdAt!))).toBeInTheDocument();
-    expect(screen.queryByText('offline')).not.toBeInTheDocument();
+    // The same row as iPhone and Mac: the tag next to the title, the gray dot
+    // before the machine name, the dimmed preview with its wifi-off glyph.
+    expect(container.querySelector('.ksr-line1 .ksr-offline')).toHaveTextContent('offline');
     expect(screen.getByLabelText('Offline')).toBeInTheDocument();
-    expect(container.querySelector('.ksr-devdot')).toBeNull();
+    expect(container.querySelector('.ksr-metadata .ksr-devdot')).toHaveClass('is-offline');
+    expect(container.querySelector('.ksr-line3')).toHaveClass('is-offline');
   });
   it('lets the title and preview take their own text direction (K-165)', () => {
     useStore.getState().setSessionPreview('s', { text: 'مرحبا بالعالم.', type: 'agent', timestamp: session.createdAt! });
@@ -127,6 +130,8 @@ describe('SessionRow keyboard and screen reader (K-212)', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
   it('names the row with its parts separated and says it is unread', () => {
+    useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: true }]);
+    useStore.getState().setDeviceGreeted('d');
     useStore.setState({ unreadCount: new Map([['s', 2]]) });
     useStore.getState().setSessionPreview('s', { text: 'Done, tests pass', type: 'agent', timestamp: session.createdAt! });
     row();
@@ -151,16 +156,18 @@ describe('SessionRow narrow presence dot', () => {
     expect(screen.queryByLabelText('Offline')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sidebar test/ }).getAttribute('aria-label')).toContain('Status unknown');
   });
-  it('shows the live presence once the relay\'s device list arrived: green online, gray offline with the tag', () => {
+  it('shows the live presence once the relay\'s device list arrived: amber until greeted, then green; gray offline with the tag', () => {
     useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]);
     const { container, unmount } = narrowRow();
     expect(container.querySelector('.ksr-devdot')).not.toHaveClass('is-unknown');
-    expect(container.querySelector('.ksr-devdot')).not.toHaveClass('is-online');
+    expect(container.querySelector('.ksr-devdot')).toHaveClass('is-offline');
     expect(screen.getByText('offline')).toBeInTheDocument();
     expect(screen.getByLabelText('Offline')).toBeInTheDocument();
     unmount();
     useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: true }]);
     const online = narrowRow();
+    expect(online.container.querySelector('.ksr-devdot')).toHaveClass('is-greeting');
+    act(() => { useStore.getState().setDeviceGreeted('d'); });
     expect(online.container.querySelector('.ksr-devdot')).toHaveClass('is-online');
     expect(screen.queryByText('offline')).not.toBeInTheDocument();
   });
@@ -168,6 +175,59 @@ describe('SessionRow narrow presence dot', () => {
     await act(async () => { await i18next.changeLanguage('zh-Hans'); });
     const { container } = narrowRow();
     expect(container.querySelector('.ksr-devdot')).toHaveAccessibleName('状态未知');
+  });
+});
+
+describe('SessionRow unified presence (mockup v2: same dot, tag and spinner as iPhone and Mac)', () => {
+  const wideRow = () => row();
+  it('wide row: a hollow ring and no offline tag before this page load\'s auth_ok', () => {
+    useStore.setState({ devices: new Map([['d', { id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]]) });
+    const { container } = wideRow();
+    expect(container.querySelector('.ksr-metadata .ksr-devdot')).toHaveClass('is-unknown');
+    expect(container.querySelector('.ksr-offline')).toBeNull();
+    expect(screen.queryByLabelText('Offline')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sidebar test/ }).getAttribute('aria-label')).toContain('Status unknown');
+  });
+  it('wide row: amber while the computer\'s greeting is pending, green once greeted', () => {
+    useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: true }]);
+    const { container } = wideRow();
+    expect(container.querySelector('.ksr-metadata .ksr-devdot')).toHaveClass('is-greeting');
+    act(() => { useStore.getState().setDeviceGreeted('d'); });
+    expect(container.querySelector('.ksr-metadata .ksr-devdot')).toHaveClass('is-online');
+  });
+  it('this PC while its service starts: "starting" tag with a spinner, spinner dot, normal preview (also before auth_ok)', () => {
+    useStore.setState({ devices: new Map([['d', { id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]]), thisPCStartingId: 'd' });
+    useStore.getState().setSessionPreview('s', { text: 'Signed the installer.', type: 'agent', timestamp: session.createdAt! });
+    const { container } = wideRow();
+    const tag = container.querySelector('.ksr-line1 .ksr-offline');
+    expect(tag).toHaveClass('is-starting');
+    expect(tag).toHaveTextContent('starting');
+    expect(tag?.querySelector('.kspinner')).not.toBeNull();
+    expect(container.querySelector('.ksr-metadata .ksr-devdot.is-starting .kspinner')).not.toBeNull();
+    expect(screen.getByLabelText('Last message from agent')).toBeInTheDocument();
+    expect(container.querySelector('.ksr-line3')).not.toHaveClass('is-offline');
+    // Signed in, the relay says it is offline: still starting (its own service).
+    act(() => { useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]); });
+    expect(container.querySelector('.ksr-line1 .ksr-offline')).toHaveClass('is-starting');
+    // Once it is online it is a normal row; when the start fails it is offline.
+    act(() => { useStore.getState().setThisPCStartingId(null); });
+    expect(container.querySelector('.ksr-line1 .ksr-offline')).not.toHaveClass('is-starting');
+    expect(container.querySelector('.ksr-line1 .ksr-offline')).toHaveTextContent('offline');
+  });
+  it('another computer never reads starting', () => {
+    useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]);
+    useStore.setState({ thisPCStartingId: 'this-pc' });
+    const { container } = wideRow();
+    expect(container.querySelector('.is-starting')).toBeNull();
+    expect(container.querySelector('.ksr-offline')).toHaveTextContent('offline');
+  });
+  it('a computer missing from the device list after sign-in: ring and "Status unknown", as on iPhone', () => {
+    useStore.getState().setDevices([]);
+    const narrow = render(<MemoryRouter><SessionRow session={session} selected={false} pinned={false} narrow /></MemoryRouter>);
+    const dot = narrow.container.querySelector('.ksr-devdot');
+    expect(dot).toHaveClass('is-unknown');
+    expect(dot).toHaveAccessibleName('Status unknown');
+    expect(screen.queryByText('offline')).not.toBeInTheDocument();
   });
 });
 

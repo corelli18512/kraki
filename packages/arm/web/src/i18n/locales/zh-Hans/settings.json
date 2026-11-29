@@ -58,7 +58,6 @@
     "newSessionShortcut": "新建会话（Ctrl+N）",
     "importSession": "导入会话…",
     "connecting": "正在连接…",
-    "connectingLabel": "正在连接",
     "sections": "栏目",
     "usageShortcut": "账户用量（按住 {{shortcut}}）"
   },

@@ -6,6 +6,7 @@ import { useParams, useNavigate, useLocation } from 'react-router';
 import { diag } from '../lib/diag';
 import { useStore } from '../hooks/useStore';
 import { RECONNECTING_DEBOUNCE_MS, useShowsReconnecting } from '../hooks/useShowsReconnecting';
+import { useDevicePresence } from '../lib/device-presence';
 import { ChatView } from '../components/chat/ChatView';
 import { ChatHeader, HEADER_HEIGHT, type SessionMode } from '../components/chat/ChatHeader';
 import { wsClient } from '../lib/ws-client';
@@ -26,15 +27,16 @@ export function SessionPage() {
   const { t } = useTranslation('chat');
   const { sessionId } = useParams<{ sessionId: string }>();
   const session = useStore((s) => (sessionId ? s.sessions.get(sessionId) : undefined));
-  const device = useStore((s) => session ? s.devices.get(session.deviceId) : undefined);
-  const isDeviceOnline = device?.online ?? false;
+  // Offline only when known (not before this page load's auth_ok); this PC's
+  // own computer while its service goes online is "starting" (Kraki for Windows).
+  const presence = useDevicePresence(session?.deviceId);
   const clearUnread = useStore((s) => s.clearUnread);
   const setActiveSessionId = useStore((s) => s.setActiveSessionId);
   const status = useStore((s) => s.status);
   const isReconnecting = useShowsReconnecting();
   // A computer restart takes it offline for a moment: like "Reconnecting…",
   // the offline banner waits out a blip instead of flashing (K-214).
-  const deviceOffline = !isReconnecting && !isDeviceOnline;
+  const deviceOffline = !isReconnecting && presence === 'offline';
   const [showsOffline, setShowsOffline] = useState(false);
   useEffect(() => {
     if (!deviceOffline) { setShowsOffline(false); return; }
@@ -240,6 +242,7 @@ export function SessionPage() {
             <ChatHeader
               // Reconnecting is silent in the conversation; only the title says so.
               title={isReconnecting ? t('session.connecting') : displayTitle}
+              titleSpinner={isReconnecting}
               mode={sessionMode}
               narrow={narrow}
               backBadge={totalOtherUnread}
@@ -253,6 +256,12 @@ export function SessionPage() {
             {deviceOffline && showsOffline && (
               <div className="kchat-banner" style={{ top: topInset }}>
                 {t('session.offline', { device: session.deviceName ?? t('session.device') })}
+              </div>
+            )}
+            {presence === 'starting' && (
+              <div className="kchat-banner is-starting" style={{ top: topInset }} role="status" data-testid="chat-starting-banner">
+                <span className="kspinner" aria-hidden />
+                {t('session.deviceStarting', { device: session.deviceName ?? t('session.device') })}
               </div>
             )}
 

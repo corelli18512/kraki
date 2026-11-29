@@ -43,3 +43,18 @@ describe('device_greeting agents (K-097)', () => {
     expect(useStore.getState().deviceAgents.get('dev-t')).toEqual([]);
   });
 });
+
+// Mockup v2: online per the relay but not greeted on this connection is the
+// amber "connecting" dot (Swift DeviceStore.pendingGreetingIds).
+describe('device_greeting ends the amber greeting-pending state', () => {
+  it('an online computer is pending until its greeting, also one without payload agents', () => {
+    expect(useStore.getState().pendingGreetingIds.has('dev-t')).toBe(true);
+    greet({ name: 'Mac' });
+    expect(useStore.getState().pendingGreetingIds.has('dev-t')).toBe(false);
+    // Rejoining (device_joined) needs a new greeting.
+    useStore.getState().upsertDevice({ id: 'dev-t', name: 'Mac', role: 'tentacle', online: true });
+    expect(useStore.getState().pendingGreetingIds.has('dev-t')).toBe(true);
+    greet({ name: 'Mac', agents: [{ type: 'code', id: 'pi', models: ['m'] }] });
+    expect(useStore.getState().pendingGreetingIds.has('dev-t')).toBe(false);
+  });
+});

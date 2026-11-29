@@ -72,6 +72,11 @@ function readStoredDevice(): StoredDevice | null {
   } catch { return null; }
 }
 
+/** A device identity is stored (signed in before), without the log line. */
+export function hasStoredDevice(): boolean {
+  return !!readStoredDevice()?.deviceId;
+}
+
 export function saveStoredDevice(device: StoredDevice): void {
   logger.info('saveStoredDevice:', device);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(device));

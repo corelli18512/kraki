@@ -17,22 +17,39 @@ beforeEach(() => {
 });
 
 describe('Devices: presence before this page load\'s auth_ok', () => {
-  it('device list shows hollow rings (status unknown), then live dots', () => {
+  it('device list shows hollow rings and "Status unknown", then live dots', () => {
     const { container } = render(<MemoryRouter><DeviceGrid /></MemoryRouter>);
     const list = container.querySelector('.space-y-1')!;
-    expect(list.querySelectorAll('.k-presence-unknown')).toHaveLength(2);
+    expect(list.querySelectorAll('.k-pdot.is-unknown')).toHaveLength(2);
     expect(list.querySelectorAll('[aria-label="Status unknown"]')).toHaveLength(2);
-    expect(list.querySelector('.bg-slate-400')).toBeNull();
+    expect([...list.querySelectorAll('[data-testid="device-presence-detail"]')].map((e) => e.textContent)).toEqual(['Status unknown', 'Status unknown']);
+    expect(list.querySelector('.k-pdot.is-offline')).toBeNull();
     act(() => { useStore.getState().setDevices([offline, online]); });
-    expect(list.querySelector('.k-presence-unknown')).toBeNull();
-    expect(list.querySelectorAll('.bg-slate-400')).toHaveLength(1);
+    expect(list.querySelector('.k-pdot.is-unknown')).toBeNull();
+    expect(list.querySelector('[data-testid="device-presence-detail"]')).toBeNull();
+    expect(list.querySelectorAll('.k-pdot.is-offline')).toHaveLength(1);
+    expect(list.querySelectorAll('.k-pdot.is-greeting')).toHaveLength(1);
+    act(() => { useStore.getState().setDeviceGreeted(online.id); });
+    expect(list.querySelectorAll('.k-pdot.is-online')).toHaveLength(1);
   });
 
-  it('device detail says status unknown instead of offline', () => {
-    render(<MemoryRouter><DevicePanel device={offline} isCurrentDevice={false} selectedSessionId={null} onSelectSession={() => {}} onClose={() => {}} /></MemoryRouter>);
+  it('this PC reads "Starting…" with a spinner while its service goes online', () => {
+    useStore.setState({ thisPCStartingId: offline.id });
+    const { container } = render(<MemoryRouter><DeviceGrid /></MemoryRouter>);
+    const list = container.querySelector('.space-y-1')!;
+    expect(list.querySelector('.k-pdot.is-starting .kspinner')).not.toBeNull();
+    expect([...list.querySelectorAll('[data-testid="device-presence-detail"]')].map((e) => e.textContent)).toEqual(['Starting…', 'Status unknown']);
+  });
+
+  it('device detail says status unknown instead of offline, "—" for Last online and no Remove', () => {
+    render(<MemoryRouter><DevicePanel device={{ ...offline, lastSeen: '2026-11-01T10:00:00Z' }} isCurrentDevice={false} selectedSessionId={null} onSelectSession={() => {}} onClose={() => {}} /></MemoryRouter>);
     expect(screen.getByText('status unknown')).toBeInTheDocument();
     expect(screen.queryByText('offline')).toBeNull();
+    expect(screen.getByText('Last online').nextElementSibling).toHaveTextContent('—');
+    expect(screen.queryByText('Remove…')).toBeNull();
     act(() => { useStore.getState().setDevices([offline, online]); });
     expect(screen.getByText('offline')).toBeInTheDocument();
+    expect(screen.getByText('Last online').nextElementSibling).not.toHaveTextContent('—');
+    expect(screen.getByText('Remove…')).toBeInTheDocument();
   });
 });

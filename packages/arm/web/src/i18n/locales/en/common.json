@@ -17,6 +17,10 @@
     "back": "Back"
   },
   "presence": {
-    "unknown": "Status unknown"
+    "unknown": "Status unknown",
+    "unknownStatus": "Unknown",
+    "starting": "Starting…",
+    "computers": "Computers",
+    "connecting": "Connecting…"
   }
 }

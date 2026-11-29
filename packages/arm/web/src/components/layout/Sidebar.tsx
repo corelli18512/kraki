@@ -197,7 +197,7 @@ export function Sidebar() {
   // lists (the visible spinner in the list, K-096).
   const loadingList = !query.trim() && total === 0 && archivedCount === 0 && listLoading;
   const connectingShown = reconnecting || loadingList;
-  const connectingStatus = <span role="status" className="sr-only">{connectingShown ? t(narrow ? 'sidebar.connectingLabel' : 'sidebar.connecting') : ''}</span>;
+  const connectingStatus = <span role="status" className="sr-only">{connectingShown ? t('sidebar.connecting') : ''}</span>;
   if (!narrow) {
     return (
       <div className="ksb is-wide">
@@ -247,9 +247,11 @@ export function Sidebar() {
             )}
           </div>
         </div>
-        {reconnecting && <div className="ksb-status" aria-hidden><span className="kspinner ksb-spin" /> {t('sidebar.connecting')}</div>}
         {connectingStatus}
-        <div className="ksb-scroll">{list}</div>
+        <div className={`ksb-scroll${reconnecting ? ' has-notice' : ''}`}>{list}</div>
+        {/* "Connecting…" at the bottom, over the list (it must not push the
+            rows), like the Mac sidebar's notice. */}
+        {reconnecting && <div className="ksb-notice" data-testid="sidebar-connecting-notice" aria-hidden><span className="kspinner ksb-spin" />{t('sidebar.connecting')}</div>}
         <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
         {dialogs}
       </div>
@@ -261,8 +263,10 @@ export function Sidebar() {
       {tab === 'sessions' && (
         <>
           <div className="ksb-hero">
-            <Brand />
-            {reconnecting && <span className="kspinner ksb-spin" aria-hidden />}
+            {/* Like iPhone: "Connecting…" with its spinner replaces the name. */}
+            {reconnecting
+              ? <span className="ksb-connecting" data-testid="sidebar-connecting-header" aria-hidden><span className="kspinner ksb-spin" />{t('sidebar.connecting')}</span>
+              : <Brand />}
             {connectingStatus}
           </div>
           <div

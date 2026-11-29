@@ -69,6 +69,7 @@ describe('NewSessionComposer', () => {
   });
 
   it('updates its default placeholder and empty state when the language changes', async () => {
+    useStore.getState().setDevices([]); // auth_ok: presence is known
     render(<NewSessionComposer />);
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Describe a task, e.g. “Fix the failing tests in my-app”');
     await act(async () => { await i18next.changeLanguage('zh-Hans'); });
@@ -76,6 +77,26 @@ describe('NewSessionComposer', () => {
     expect(screen.getByTestId('new-session-device')).toHaveTextContent('选择电脑');
     expect(screen.getByRole('button', { name: '开始会话' })).toHaveAttribute('title', '开始会话 (Enter)');
     expect(screen.getByText('没有在线电脑。在电脑上打开 Kraki，即可在该电脑上开始会话。')).toBeInTheDocument();
+  });
+
+  it('before this page load\'s auth_ok: one "Computers" group with rings, no offline hint (mockup v2)', () => {
+    // A reload: the persisted list says offline, nothing is live yet.
+    useStore.setState({ devices: new Map([
+      ['studio', { id: 'studio', name: 'Studio Mac', role: 'tentacle', online: false }],
+      ['box', { id: 'box', name: 'Build Box', role: 'tentacle', online: false }],
+    ]) });
+    const { container } = render(<NewSessionComposer />);
+    expect(screen.queryByText(/No computer is online/)).toBeNull();
+    expect(screen.queryByText(/is offline/)).toBeNull();
+    expect(screen.getByTestId('new-session-device').querySelector('.k-pdot.is-unknown')).not.toBeNull();
+    fireEvent.click(screen.getByTestId('new-session-device'));
+    expect(screen.getByText('Computers')).toBeInTheDocument();
+    expect(screen.queryByText('Offline')).toBeNull();
+    expect(container.querySelectorAll('.ns-choice .k-pdot.is-unknown')).toHaveLength(2);
+    expect(screen.getAllByRole('option').every((o) => !o.hasAttribute('disabled'))).toBe(true);
+    act(() => { useStore.getState().setDevices([...useStore.getState().devices.values()]); });
+    expect(screen.getByText('Offline')).toBeInTheDocument();
+    expect(screen.queryByText('Computers')).toBeNull();
   });
 
   it('preserves a caller-provided placeholder in every language', async () => {

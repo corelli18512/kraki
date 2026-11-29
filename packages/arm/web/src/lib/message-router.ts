@@ -208,6 +208,8 @@ export function handleDataMessage(msg: InnerMessage, ctx: RouterContext): void {
     if (greeting?.update?.installedVia && greeting.update.current) {
       store.setDeviceUpdate(msg.deviceId, greeting.update);
     }
+    // Greeted on this connection: no longer the amber "connecting" dot.
+    store.setDeviceGreeted(msg.deviceId);
     return;
   }
 

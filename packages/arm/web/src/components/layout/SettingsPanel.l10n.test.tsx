@@ -37,6 +37,7 @@ describe('SettingsPanel localization', () => {
       relayVersion: '1.2.3',
       devices: new Map([['mac', { id: 'mac', name: 'My Mac', role: 'tentacle', online: false }]]),
       deviceVersions: new Map([['mac', '4.5.6']]),
+      presenceKnown: true,
     });
     await chinese();
     render(<SettingsPanel open onClose={vi.fn()} />);

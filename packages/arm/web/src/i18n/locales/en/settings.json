@@ -58,7 +58,6 @@
     "newSessionShortcut": "New Session (Ctrl+N)",
     "importSession": "Import Session…",
     "connecting": "Connecting…",
-    "connectingLabel": "Connecting",
     "sections": "Sections",
     "usageShortcut": "Account Usage (hold {{shortcut}})"
   },

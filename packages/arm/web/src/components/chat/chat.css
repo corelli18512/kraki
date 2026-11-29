@@ -191,6 +191,8 @@
   font: 600 15px/20px var(--k-font);
 }
 .khead-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.khead-title .khead-spin { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-width: 1.5px; vertical-align: -1px; }
+.khead-title:has(.khead-spin) { display: inline-flex; align-items: center; }
 .khead-mode { position: relative; flex-shrink: 0; }
 .khead-capsule {
   display: flex;
@@ -1319,6 +1321,9 @@
   text-align: center;
 }
 .dark .kchat-banner { color: #fbbf24; }
+/* This PC's service going online: neutral, with a small spinner. */
+.kchat-banner.is-starting { display: flex; align-items: center; gap: 7px; background: color-mix(in srgb, var(--k-text-2) 10%, var(--k-bg)); color: var(--k-text-2); }
+.kchat-banner.is-starting .kspinner { width: 10px; height: 10px; border-width: 1.5px; }
 
 /* A new bubble enters from its side (user: right, agent: left), once. */
 @keyframes kenter-left { from { opacity: 0; transform: translateX(-48px); } to { opacity: 1; transform: none; } }

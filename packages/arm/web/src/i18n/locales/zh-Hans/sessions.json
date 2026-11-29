@@ -12,6 +12,7 @@
   },
   "row": {
     "offline": "离线",
+    "starting": "正在启动",
     "pinned": "已置顶",
     "unread": "未读",
     "created": "会话已创建",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../hooks/useStore';
+import { devicePresence } from '../../lib/device-presence';
 import { collapseWhitespace, resolveCardStatus, STATUS_LABEL, type SessionCardStatus } from '../../lib/chat/session-card';
 
 /** States worth interrupting a screen reader for: the turn ended with a reply
@@ -10,10 +11,12 @@ const ANNOUNCED = new Set<SessionCardStatus>(['agentMessage', 'approval', 'waiti
  *  of the ANNOUNCED states (with the row's preview), never the state it was
  *  opened in. Streaming text itself is not read out. */
 export function ChatAnnouncer({ sessionId }: { sessionId: string }) {
+  // Offline only when known (devicePresence): not before this page load's
+  // auth_ok, not this PC while it starts.
   const status = useStore((s) => {
     const session = s.sessions.get(sessionId);
-    const device = session ? s.devices.get(session.deviceId) : undefined;
-    return resolveCardStatus(session?.state, s.sessionPreviews.get(sessionId)?.type, device?.online, false,
+    const offline = devicePresence(s, session?.deviceId) === 'offline';
+    return resolveCardStatus(session?.state, s.sessionPreviews.get(sessionId)?.type, offline ? false : undefined, false,
       s.runtimeStatuses.get(sessionId)?.status === 'compacting');
   });
   const preview = useStore((s) => s.sessionPreviews.get(sessionId)?.text);

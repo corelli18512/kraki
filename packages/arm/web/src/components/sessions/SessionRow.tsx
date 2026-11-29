@@ -12,6 +12,8 @@ import { useStore } from '../../hooks/useStore';
 import { wsClient } from '../../lib/ws-client';
 import { collapseWhitespace, resolveCardStatus, sessionTimeLabel, sessionTimestamp, STATUS_LABEL, type SessionCardStatus, sessionPendingPreview, DELIVERY_LABEL, type SessionDeliveryStatus } from '../../lib/chat/session-card';
 import { SessionCardMetadata } from './SessionCardMetadata';
+import { DevicePresenceDot, DevicePresenceTag } from './DevicePresenceViews';
+import { useDevicePresence } from '../../lib/device-presence';
 import { AgentAvatar } from '../common/AgentAvatar';
 import { SwipeableCard } from './SwipeableCard';
 import { SettingsAlert } from '../layout/SettingsControls';
@@ -54,9 +56,11 @@ export const SessionRow = memo(function SessionRow({
   const navigate = useNavigate();
   const device = useStore((s) => s.devices.get(session.deviceId));
   // Before this page load's auth_ok the persisted device list has no live
-  // presence: unknown (hollow ring), neither online nor offline.
+  // presence: unknown (hollow ring), neither online nor offline. The same dot
+  // and title tag in both layouts, as on iPhone and Mac (DevicePresence).
   const presenceKnown = useStore((s) => s.presenceKnown);
   const deviceOnline = presenceKnown ? device?.online : undefined;
+  const presence = useDevicePresence(session.deviceId);
   const deviceAgents = useStore((s) => s.deviceAgents.get(session.deviceId));
   const livePreview = useStore((s) => s.sessionPreviews.get(session.id));
   const preview = livePreview ?? archived?.preview;
@@ -75,7 +79,9 @@ export const SessionRow = memo(function SessionRow({
   const draftText = collapseWhitespace(draft);
   const hasDraft = !pending && !!draftText;
   const previewText = pending?.text ?? (hasDraft ? draftText : collapseWhitespace(preview?.text));
-  const status = pending ? 'delivery' : resolveCardStatus(turnClosing ? 'active' : session.state, preview?.type, deviceOnline, hasDraft, compacting);
+  // Starting (this PC coming online): the preview line stays normal.
+  const status = pending ? 'delivery' : resolveCardStatus(turnClosing ? 'active' : session.state, preview?.type,
+    presence === 'offline' ? false : undefined, hasDraft, compacting);
   const title = sessionDisplayTitle(session);
   // The live device name first: it follows renames.
   const machine = device?.name || session.deviceName;
@@ -120,7 +126,8 @@ export const SessionRow = memo(function SessionRow({
   const accessibleName = [
     title, pinned && t('row.pinned'), unread && t('row.unread'),
     pending ? DELIVERY_LABEL[pending.status] : STATUS_LABEL[status],
-    machine, narrow && machine && !presenceKnown && t('common:presence.unknown'), previewText, time,
+    presence === 'starting' && t('row.starting'),
+    machine, presence === 'unknown' && t('common:presence.unknown'), previewText, time,
   ].filter(Boolean).join(', ');
   const row = (
     <button
@@ -140,7 +147,7 @@ export const SessionRow = memo(function SessionRow({
       <span className="ksr-body">
         <span className="ksr-line1">
           <span className="ksr-title" dir="auto">{title}</span>
-          {narrow && device && deviceOnline === false && <span className="ksr-offline">{t('row.offline')}</span>}
+          <DevicePresenceTag presence={presence} />
           {pinned && <Pin className="ksr-pin" aria-label={t('row.pinned')} />}
           <span className="ksr-spacer" />
           {unread && <span className="ksr-unread" role="img" aria-label={t('row.unread')} />}
@@ -149,16 +156,14 @@ export const SessionRow = memo(function SessionRow({
         {narrow ? <span className="ksr-line2">
           {machine && (
             <>
-              {narrow && (presenceKnown
-                ? <span className={`ksr-devdot ${deviceOnline ? 'is-online' : ''}`} />
-                : <span className="ksr-devdot is-unknown" role="img" aria-label={t('common:presence.unknown')} />)}
+              <DevicePresenceDot presence={presence} />
               <span className="ksr-machine">{machine}</span>
             </>
           )}
           {machine && session.model && <span className="ksr-sep" />}
           {session.model && <span className="ksr-model">{modelDisplayName(session.model, deviceAgents, session.agent)}</span>}
-        </span> : <SessionCardMetadata machine={machine} model={session.model ? modelDisplayName(session.model, deviceAgents, session.agent) : undefined} effort={session.reasoningEffort ? t(`row.effort.${session.reasoningEffort}`, { defaultValue: session.reasoningEffort }) : undefined} />}
-        <span className={`ksr-line3 ${hasDraft ? 'is-draft' : ''}`}>
+        </span> : <SessionCardMetadata machine={machine} dot={machine ? <DevicePresenceDot presence={presence} /> : undefined} model={session.model ? modelDisplayName(session.model, deviceAgents, session.agent) : undefined} effort={session.reasoningEffort ? t(`row.effort.${session.reasoningEffort}`, { defaultValue: session.reasoningEffort }) : undefined} />}
+        <span className={`ksr-line3 ${hasDraft ? 'is-draft' : ''} ${status === 'offline' ? 'is-offline' : ''}`}>
           <span className="ksr-status-slot" data-status={pending?.status ?? status}><StatusGlyph status={status} draft={hasDraft} delivery={pending?.status} /></span>
           {previewText
             ? <span className="ksr-preview" dir="auto">{previewText}</span>
