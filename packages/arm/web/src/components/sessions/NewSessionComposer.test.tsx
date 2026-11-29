@@ -113,6 +113,43 @@ describe('NewSessionComposer', () => {
     expect(container.querySelectorAll('.bg-emerald-400')).toHaveLength(1);
   });
 
+  // As its rows say "starting": this PC while its service comes online is
+  // listed with the computers you can use, and the status line says so.
+  it('this PC starting after auth_ok: "Starting…" with a spinner, not Offline / "No computer is online"', () => {
+    useStore.getState().setDevices([
+      { id: 'pc', name: 'Desk PC', role: 'tentacle', online: false },
+      { id: 'box', name: 'Build Box', role: 'tentacle', online: false },
+    ]);
+    useStore.getState().setThisPCStartingId('pc');
+    const { container } = render(<NewSessionComposer />);
+    expect(screen.queryByText(/No computer is online/)).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Desk PC is starting…');
+    expect(screen.getByRole('status').querySelector('.ns-spinner')).not.toBeNull();
+    fireEvent.click(screen.getByTestId('new-session-device'));
+    const row = screen.getByRole('option', { name: /Desk PC/ });
+    expect(row).toHaveTextContent('Starting…');
+    expect(row).not.toBeDisabled();
+    expect(row.querySelector('.k-pdot.is-starting .kspinner')).not.toBeNull();
+    expect(screen.getAllByText('Open Kraki on it to use it')).toHaveLength(1); // Build Box only
+    expect(container.querySelectorAll('.ns-choice')).toHaveLength(2);
+    // Its start failed or it stayed off the relay past the grace: offline.
+    act(() => { useStore.getState().setThisPCStartingId(null); });
+    expect(screen.getByText(/No computer is online/)).toBeInTheDocument();
+    expect(screen.getAllByText('Open Kraki on it to use it')).toHaveLength(2);
+  });
+
+  it('phone-width sheet lists this PC while it starts, with a spinner', () => {
+    useStore.getState().setDevices([
+      { id: 'pc', name: 'Desk PC', role: 'tentacle', online: false },
+      { id: 'box', name: 'Build Box', role: 'tentacle', online: false },
+    ]);
+    useStore.getState().setThisPCStartingId('pc');
+    render(<NewSessionDialog open onClose={() => {}} />);
+    const chip = screen.getByRole('button', { name: /Desk PC/ });
+    expect(chip.querySelector('.k-pdot.is-starting .kspinner')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Build Box/ })).toBeNull();
+  });
+
   it('preserves a caller-provided placeholder in every language', async () => {
     await i18next.changeLanguage('zh-Hans');
     render(<NewSessionComposer placeholder="User-provided instruction" />);

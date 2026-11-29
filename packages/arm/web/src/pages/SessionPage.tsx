@@ -7,7 +7,7 @@ import { diag } from '../lib/diag';
 import { useStore } from '../hooks/useStore';
 import { RECONNECTING_DEBOUNCE_MS, useShowsReconnecting } from '../hooks/useShowsReconnecting';
 import { useDevicePresence } from '../lib/device-presence';
-import { ChatView } from '../components/chat/ChatView';
+import { ChatView, type ChatDeviceHint } from '../components/chat/ChatView';
 import { ChatHeader, HEADER_HEIGHT, type SessionMode } from '../components/chat/ChatHeader';
 import { wsClient } from '../lib/ws-client';
 import { useNarrow } from '../hooks/useNarrow';
@@ -43,6 +43,8 @@ export function SessionPage() {
     const timer = setTimeout(() => setShowsOffline(true), RECONNECTING_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [deviceOffline]);
+  // Above the message box, as on iPhone and Mac.
+  const deviceHint: ChatDeviceHint | null = deviceOffline && showsOffline ? 'offline' : presence === 'starting' ? 'starting' : null;
   const totalOtherUnread = useStore((s) => {
     let count = 0;
     for (const [sid, n] of s.unreadCount) {
@@ -253,19 +255,7 @@ export function SessionPage() {
               }}
               onMode={(mode) => wsClient.setSessionMode(sessionId!, mode)}
             />
-            {deviceOffline && showsOffline && (
-              <div className="kchat-banner" style={{ top: topInset }}>
-                {t('session.offline', { device: session.deviceName ?? t('session.device') })}
-              </div>
-            )}
-            {presence === 'starting' && (
-              <div className="kchat-banner is-starting" style={{ top: topInset }} role="status" data-testid="chat-starting-banner">
-                <span className="kspinner" aria-hidden />
-                {t('session.deviceStarting', { device: session.deviceName ?? t('session.device') })}
-              </div>
-            )}
-
-            <ChatView sessionId={sessionId!} topInset={topInset} onOpenArtifact={(artifact) => { setSelectedArtifact(artifact); setSelectedArtifactExpanded(false); }} />
+            <ChatView sessionId={sessionId!} topInset={topInset} deviceHint={deviceHint} onOpenArtifact={(artifact) => { setSelectedArtifact(artifact); setSelectedArtifactExpanded(false); }} />
           </div>
           {selectedArtifact && (
             <HtmlArtifactPanel key={selectedArtifact.id} artifact={selectedArtifact} sessionId={sessionId!} expanded={selectedArtifactExpanded} onToggleExpanded={() => setSelectedArtifactExpanded((value) => !value)} onClose={() => { setSelectedArtifact(null); setSelectedArtifactExpanded(false); }} />

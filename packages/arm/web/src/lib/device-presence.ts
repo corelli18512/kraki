@@ -34,7 +34,7 @@ export function useDevicePresence(deviceId: string | undefined): DevicePresence 
   return useStore((s) => devicePresence(s, deviceId));
 }
 
-/** The dot's CSS modifier (`ksr-devdot is-…`, `k-presence is-…`). */
+/** The dot's CSS modifier (`ksr-devdot is-…`, `k-pdot is-…`). */
 export const PRESENCE_CLASS: Record<DevicePresence, string> = {
   unknown: 'is-unknown',
   online: 'is-online',

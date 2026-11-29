@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { DeviceSummary } from '@kraki/protocol';
 import { useStore } from '../../hooks/useStore';
 import { wsClient } from '../../lib/ws-client';
+import { useDevicePresence } from '../../lib/device-presence';
 import { availableUpdate, isActivePhase, reportedVersion, updateHowTo, updateTitle, type UpdateProgress } from '../../lib/device-update';
 
 /** No status at all this long after Update: the computer did not get the request. */
@@ -17,6 +18,7 @@ export function DeviceUpdateBox({ device }: { device: DeviceSummary }) {
   const deviceVersions = useStore((s) => s.deviceVersions);
   const progress = useStore((s) => s.updateProgress.get(device.id));
   const setUpdateProgress = useStore((s) => s.setUpdateProgress);
+  const presence = useDevicePresence(device.id);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 5000);
@@ -59,7 +61,9 @@ export function DeviceUpdateBox({ device }: { device: DeviceSummary }) {
         >
           {t('update.button')}
         </button>
-        <span>{device.online ? t('update.restartHint', { name: device.name }) : t('update.offlineHint', { name: device.name })}</span>
+        {/* "Available when … is online" only for a computer known to be
+            offline: not before this page load's auth_ok (lib/device-presence). */}
+        <span>{presence === 'offline' ? t('update.offlineHint', { name: device.name }) : t('update.restartHint', { name: device.name })}</span>
       </div>
     ));
   }

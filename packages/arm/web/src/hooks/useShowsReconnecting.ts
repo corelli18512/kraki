@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from './useStore';
 import { diag } from '../lib/diag';
 import { hasStoredDevice } from '../lib/transport';
@@ -23,8 +23,11 @@ let showing = 0;
  *  identity: this page load signs in with it) takes longer than that — a slow
  *  cold start says "Connecting…" too, as on iPhone and Mac. */
 export function useShowsReconnecting(): boolean {
-  const reconnecting = useStore((s) => (s.status === 'disconnected' || s.status === 'connecting')
-    && (s.reconnectAttempts > 0 || (s.status === 'connecting' && hasStoredIdentity())));
+  const lost = useStore((s) => (s.status === 'disconnected' || s.status === 'connecting') && s.reconnectAttempts > 0);
+  const firstConnect = useStore((s) => s.status === 'connecting' && s.reconnectAttempts === 0);
+  // Read (localStorage) once per first connect, not on every store update.
+  const returningUser = useMemo(() => firstConnect && hasStoredIdentity(), [firstConnect]);
+  const reconnecting = lost || returningUser;
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (!reconnecting) { setShown(false); return; }

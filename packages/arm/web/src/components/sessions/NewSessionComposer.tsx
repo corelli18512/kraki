@@ -192,6 +192,10 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   // one "Computers" group with rings, no offline hint (as iPhone and Mac).
   const presenceKnown = useStore((s) => s.presenceKnown);
   const startingId = useStore((s) => s.thisPCStartingId);
+  // This PC while its service comes online: with the computers you can use
+  // ("Starting…", spinner), never under Offline — its rows say "starting".
+  const startingPC = startingId ? offline.find((d) => d.id === startingId) : undefined;
+  const offlineListed = useMemo(() => offline.filter((d) => d.id !== startingPC?.id), [offline, startingPC]);
 
   const text = useStore((s) => s.drafts.get(NEW_SESSION_DRAFT_ID) ?? '');
   const setDraft = useStore((s) => s.setDraft);
@@ -391,13 +395,22 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
                       onClick={() => { setDeviceId(d.id); userPickedDevice.current = true; close(); }}
                     />
                   ))}
+                  {startingPC && (
+                    <ChoiceRow
+                      title={startingPC.id === localId ? localName : startingPC.name}
+                      detail={t('common:presence.starting')}
+                      selected={startingPC.id === deviceId}
+                      mark={<DevicePresenceDot presence="starting" className="k-pdot" />}
+                      onClick={() => { setDeviceId(startingPC.id); userPickedDevice.current = true; close(); }}
+                    />
+                  )}
                 </ChoiceSection>
-                {offline.length > 0 && (
+                {offlineListed.length > 0 && (
                   <ChoiceSection title={t('composer.offline')}>
-                    {offline.slice(0, 6).map((d) => (
+                    {offlineListed.slice(0, 6).map((d) => (
                       <ChoiceRow key={d.id} title={d.name} detail={t('composer.openKraki')} enabled={false} mark={<DesktopComputer className="ns-offline" />} />
                     ))}
-                    {offline.length > 6 && <div className="ns-more">{t('composer.moreOffline', { count: offline.length - 6 })}</div>}
+                    {offlineListed.length > 6 && <div className="ns-more">{t('composer.moreOffline', { count: offlineListed.length - 6 })}</div>}
                   </ChoiceSection>
                 )}
                 </>}
@@ -483,6 +496,8 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
       </div>
       <StatusLine
         presenceKnown={presenceKnown}
+        thisPCStarting={startingPC && (deviceId === startingPC.id || online.length === 0)
+          ? (startingPC.id === localId ? localName : startingPC.name) : undefined}
         starting={starting}
         anyOnline={online.length > 0}
         availability={availability}
@@ -493,8 +508,12 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   );
 }
 
-function StatusLine({ presenceKnown, starting, anyOnline, availability, deviceName, isThisPC }: {
-  presenceKnown: boolean; starting: boolean; anyOnline: boolean; availability: AgentAvailability; deviceName?: string; isThisPC: boolean;
+function StatusLine({ presenceKnown, thisPCStarting, starting, anyOnline, availability, deviceName, isThisPC }: {
+  presenceKnown: boolean;
+  /** This PC's name while its service comes online and it is chosen or the
+   *  only hope: "This PC is starting…", not "No computer is online". */
+  thisPCStarting?: string;
+  starting: boolean; anyOnline: boolean; availability: AgentAvailability; deviceName?: string; isThisPC: boolean;
 }) {
   const { t } = useTranslation('sessions');
   if (starting) {
@@ -503,6 +522,9 @@ function StatusLine({ presenceKnown, starting, anyOnline, availability, deviceNa
   // Before this page load's auth_ok nobody is known to be offline (the
   // sidebar says "Connecting…").
   if (!presenceKnown) return null;
+  if (thisPCStarting !== undefined) {
+    return <div className="ns-hint" role="status"><span className="ns-spinner" />{t('composer.thisPCStarting', { name: thisPCStarting })}</div>;
+  }
   if (!anyOnline) {
     return <div className="ns-hint"><MoonStar className="ns-hint-icon" />{t('composer.noComputers')}</div>;
   }

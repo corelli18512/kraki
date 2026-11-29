@@ -216,6 +216,9 @@ describe('session info status before auth_ok', () => {
     const status = screen.getByTestId('session-info-status');
     expect(status).toHaveTextContent('Unknown');
     expect(status.querySelector('.k-pdot.is-unknown')).not.toBeNull();
+    // Read once ("Unknown"), not "Status unknown … Unknown".
+    expect(status.querySelector('[aria-label="Status unknown"]')).toBeNull();
+    expect(status.querySelector('.k-pdot')).toHaveAttribute('aria-hidden');
     view.unmount();
     useStore.getState().setDevices([{ id: 'computer', name: 'Local Mac', role: 'tentacle', online: false }]);
     const known = open();

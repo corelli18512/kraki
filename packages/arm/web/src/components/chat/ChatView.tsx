@@ -61,9 +61,14 @@ export interface ChatViewProps {
   /** Space the floating header occupies over the list. */
   topInset: number;
   onOpenArtifact?: (artifact: ContentRef) => void;
+  /** The note above the message box, as on iPhone and Mac: the session's
+   *  computer is known to be offline, or it is this PC coming online. */
+  deviceHint?: ChatDeviceHint | null;
 }
 
-export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArtifact }: ChatViewProps) {
+export type ChatDeviceHint = 'offline' | 'starting';
+
+export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArtifact, deviceHint = null }: ChatViewProps) {
   const { t, i18n } = useTranslation('chat');
   const messages = useStore((s) => s.messages.get(sessionId)) ?? EMPTY;
   const session = useStore((s) => s.sessions.get(sessionId));
@@ -547,6 +552,17 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
           <div className="kcompacting" role="status" aria-label={t('view.compactingLabel')}>
             <Loader className="kcompacting-spinner" aria-hidden />
             <span>{t('view.compacting')}</span>
+          </div>
+        )}
+        {deviceHint === 'offline' && (
+          <div className="kchat-hint" data-testid="chat-offline-hint">
+            <span>{t('session.offline', { device: session?.deviceName ?? t('session.device') })}</span>
+          </div>
+        )}
+        {deviceHint === 'starting' && (
+          <div className="kchat-hint" role="status" data-testid="chat-starting-hint">
+            <span className="kspinner" aria-hidden />
+            <span>{t('session.deviceStarting', { device: session?.deviceName ?? t('session.device') })}</span>
           </div>
         )}
         <Composer

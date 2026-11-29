@@ -335,3 +335,28 @@ test('a remote update\'s installer closes the app without taking this PC offline
     assert.deepEqual(calls, ['quit']);
   } finally { rmSync(home, { recursive: true }); }
 });
+
+// The window's "This PC starting" (mockup v2) needs to know that the app is
+// still bringing the service online: `transition` rides on the state.
+test('builtin-state carries the service transition while the app brings this PC online', async () => {
+  const env = loadMain();
+  let finishEnable;
+  env.context.__builtIn = {
+    state: async () => ({ available: true, owned: true, running: false, deviceId: 'this-pc' }),
+    quickState: () => ({ available: true, owned: true, running: false }),
+    enable: () => new Promise((resolve) => { finishEnable = resolve; }),
+  };
+  vm.runInContext('builtIn = __builtIn', env.context);
+  const event = { sender: env.main.webContents, senderFrame: env.main.webContents.mainFrame };
+  const state = () => env.handlers.get('kraki:builtin-state').fn(event);
+  assert.equal((await state()).transition, null, 'idle');
+  const going = vm.runInContext('goOnline()', env.context);
+  const starting = await state();
+  assert.equal(starting.transition, 'starting');
+  assert.equal(starting.deviceId, 'this-pc', 'the service state itself is kept');
+  finishEnable();
+  await going;
+  assert.equal((await state()).transition, null, 'online (or failed): no longer starting');
+  vm.runInContext('builtIn = null', env.context);
+  assert.equal(await state(), null);
+});

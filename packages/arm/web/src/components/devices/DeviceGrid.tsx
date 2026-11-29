@@ -179,9 +179,10 @@ function DeviceButton({
           : 'border-border-primary bg-surface-secondary text-text-secondary hover:bg-surface-tertiary hover:text-text-primary'
       }`}
     >
-      <DevicePresenceDot presence={presence} className="k-pdot is-lg" />
+      {/* The trailing "Status unknown" / "Starting…" is what a screen reader reads. */}
+      <DevicePresenceDot presence={presence} className="k-pdot is-lg" decorative={!!detail} />
       <span className="min-w-0 flex-1 truncate text-xs font-medium">{device.name}</span>
-      {detail && <span className="shrink-0 text-[10px] text-text-muted" aria-hidden data-testid="device-presence-detail">{detail}</span>}
+      {detail && <span className="shrink-0 text-[10px] text-text-muted" data-testid="device-presence-detail">{detail}</span>}
       {hasUpdate && (
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-kraki-500" title={t('grid.updateHint')} aria-label={t('grid.update')} />
       )}

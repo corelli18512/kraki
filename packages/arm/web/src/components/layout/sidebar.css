@@ -225,7 +225,9 @@
 .dark .ksr-attention { color: #d97706; }
 .ksr-muted { color: var(--s-text-3); }
 .ksr-brand { color: var(--s-brand); }
-.ksr-mini { width: 10px; height: 10px; border-width: 1.5px; }
+/* `.kspinner.ksr-mini`: as specific as `.ksb .kspinner` (later wins), so the
+ * row's compacting spinner keeps its 1.5px ring. */
+.kspinner.ksr-mini { width: 10px; height: 10px; border-width: 1.5px; }
 .ksr-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ksr-preview.is-empty { color: var(--s-text-3); font-style: italic; }
 /* Offline: the preview is dimmed with its wifi-off glyph (as iPhone and Mac). */

@@ -40,9 +40,20 @@ it('a computer that is back within the grace never shows the banner; a lasting o
   setOnline(false);
   act(() => { vi.advanceTimersByTime(RECONNECTING_DEBOUNCE_MS); });
   expect(banner()).not.toBeNull();
+  expectAboveTheMessageBox(banner()!);
   setOnline(true);
   expect(banner()).toBeNull();
 });
+
+/** Mockup v2 ③: the hint sits above the message box, as on iPhone and Mac,
+ *  not as a banner under the title. */
+function expectAboveTheMessageBox(hint: HTMLElement) {
+  const dock = hint.closest('.kcomposer-dock');
+  expect(dock).not.toBeNull();
+  const box = dock!.querySelector('textarea');
+  expect(box).not.toBeNull();
+  expect(hint.compareDocumentPosition(box!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
 
 const page = () => render(<MemoryRouter initialEntries={['/session/A']}><Routes><Route path="/session/:sessionId" element={<SessionPage />} /></Routes></MemoryRouter>);
 
@@ -73,12 +84,14 @@ it('mockup v2: this PC\'s session while its service starts says "starting" with 
   page();
   act(() => { vi.advanceTimersByTime(RECONNECTING_DEBOUNCE_MS * 2); });
   expect(banner()).toBeNull();
-  const starting = screen.getByTestId('chat-starting-banner');
+  const starting = screen.getByTestId('chat-starting-hint');
   expect(starting).toHaveTextContent('Mac is starting — messages will be sent when it\'s online');
   expect(starting.querySelector('.kspinner')).not.toBeNull();
+  expect(starting).toHaveAttribute('role', 'status');
+  expectAboveTheMessageBox(starting);
   // The start failed / stayed off the relay past the grace: offline as before.
   act(() => { useStore.getState().setThisPCStartingId(null); });
   act(() => { vi.advanceTimersByTime(RECONNECTING_DEBOUNCE_MS); });
-  expect(screen.queryByTestId('chat-starting-banner')).toBeNull();
+  expect(screen.queryByTestId('chat-starting-hint')).toBeNull();
   expect(banner()).not.toBeNull();
 });

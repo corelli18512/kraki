@@ -82,7 +82,7 @@ export function DevicePanel({
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
           </svg>
         </button>
-        <DevicePresenceDot presence={presence} className="k-pdot is-lg" />
+        <DevicePresenceDot presence={presence} className="k-pdot is-lg" decorative />
         <h2 className="flex min-w-0 text-sm font-semibold text-text-primary"><DeviceNameEditor device={device} /></h2>
         <span className="text-[11px] text-text-muted">{statusLabel}</span>
         {isCurrentDevice && (

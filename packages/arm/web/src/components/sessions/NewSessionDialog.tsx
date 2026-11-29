@@ -59,10 +59,11 @@ export function NewSessionDialog({ open, onClose, onCreated }: Props) {
 
   // Before this page load's auth_ok the persisted online flags are stale:
   // every computer, each with a ring (this PC's spinner while it starts), as
-  // the native pickers' one "Computers" group.
+  // the native pickers' one "Computers" group. This PC while its service
+  // comes online is listed too (spinner), as its rows say "starting".
   const presenceKnown = useStore((s) => s.presenceKnown);
   const startingId = useStore((s) => s.thisPCStartingId);
-  const tentacles = [...devices.values()].filter((d) => d.role === 'tentacle' && (d.online || !presenceKnown));
+  const tentacles = [...devices.values()].filter((d) => d.role === 'tentacle' && (d.online || !presenceKnown || d.id === startingId));
   const deviceVersions = useStore((s) => s.deviceVersions);
   const deviceUpdates = useStore((s) => s.deviceUpdates);
   const [selectedDevice, setSelectedDevice] = useState('');
@@ -251,7 +252,7 @@ export function NewSessionDialog({ open, onClose, onCreated }: Props) {
                         : 'bg-surface-tertiary text-text-secondary hover:bg-surface-tertiary/80 hover:text-text-primary'
                     }`}
                   >
-                    {presenceKnown
+                    {presenceKnown && (d.online || d.id !== startingId)
                       ? <span className={`h-1.5 w-1.5 rounded-full ${d.online ? 'bg-emerald-400' : 'bg-slate-400'}`} />
                       : <DevicePresenceDot presence={d.id === startingId ? 'starting' : 'unknown'} className="k-pdot" />}
                     {d.name}

@@ -308,7 +308,7 @@ export function SessionInfoPanel({ session, usage, models, modelDetails, onClose
             <Row label={t('sessionInfo.name')}>{device.name}</Row>
             <Row label={t('sessionInfo.status')}>
               <span className="flex items-center gap-1" data-testid="session-info-status">
-                <DevicePresenceDot presence={presence} className="k-pdot" />
+                <DevicePresenceDot presence={presence} className="k-pdot" decorative />
                 {statusLabel}
               </span>
             </Row>
