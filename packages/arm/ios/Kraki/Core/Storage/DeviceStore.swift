@@ -267,18 +267,24 @@ final class DeviceStore {
         // The list comes from the relay: a duplicate id must not trap.
         devices = Dictionary(list.map { ($0.id, keyPins.apply($0)) }, uniquingKeysWith: { _, latest in latest })
         keyMismatchDeviceIds = keyPins.mismatched.union(qrVerified ? [] : [Self.unmatchedQRMarker])
-        // Refresh greeting freshness — every online device in the fresh
+        // Refresh greeting freshness — every online computer in the fresh
         // list is "connecting" until its `device_greeting` lands in this
         // session. Offline devices don't need to be tracked because
         // `isDeviceOnline=false` short-circuits the connecting check.
-        pendingGreetingIds = Set(list.filter { $0.online }.map(\.id))
+        pendingGreetingIds = Set(list.filter(Self.awaitsGreeting).map(\.id))
         scheduleSave()
+    }
+
+    /// Only a computer (tentacle) sends a `device_greeting`: an online phone
+    /// or this app never waits for one (it would stay amber for good).
+    private static func awaitsGreeting(_ device: DeviceSummary) -> Bool {
+        device.role == .tentacle && device.online
     }
 
     func addDevice(_ device: DeviceSummary) {
         devices[device.id] = keyPins.apply(device)
         keyMismatchDeviceIds = keyPins.mismatched
-        if device.online {
+        if Self.awaitsGreeting(device) {
             pendingGreetingIds.insert(device.id)
         }
         scheduleSave()
@@ -311,9 +317,9 @@ final class DeviceStore {
     func setOnline(_ id: String, _ online: Bool) {
         devices[id]?.online = online
         if online {
-            // Coming online → mark pending. The greeting we expect to
-            // follow this `device_joined` will clear it.
-            pendingGreetingIds.insert(id)
+            // A computer coming online → mark pending. The greeting we
+            // expect to follow this `device_joined` will clear it.
+            if devices[id]?.role != .app { pendingGreetingIds.insert(id) }
         } else {
             // Going offline → not connecting, just gray.
             pendingGreetingIds.remove(id)

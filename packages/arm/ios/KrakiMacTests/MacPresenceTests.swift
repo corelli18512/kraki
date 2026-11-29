@@ -214,6 +214,30 @@ final class MacPresenceTests: XCTestCase {
         XCTAssertNil(DevicePresence.online.listDetail)
     }
 
+    /// Settings › Devices lists phones and this app: online, they are green
+    /// after sign-in (only computers send a greeting); a computer is amber
+    /// until its greeting lands. Through the real `DeviceStore` paths.
+    func testOnlyAComputerIsAmberInDevices() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kraki-greeting-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppState(testDatabase: try MessageDatabase(databaseURL: root.appendingPathComponent("m.sqlite")))
+        func device(_ id: String, _ role: DeviceRole) -> DeviceSummary {
+            DeviceSummary(id: id, name: id, role: role, kind: nil, publicKey: nil,
+                          encryptionKey: nil, online: true, lastSeen: nil, createdAt: nil)
+        }
+        app.hasCompletedInitialConnect = true
+        app.deviceStore.setDevices([device("mac", .tentacle), device("phone", .app), device("self", .app)])
+        XCTAssertEqual(app.devicePresence("phone"), .online)
+        XCTAssertEqual(app.devicePresence("self"), .online, "this app itself")
+        XCTAssertEqual(app.devicePresence("mac"), .awaitingGreeting)
+        app.deviceStore.setGreeting("mac", name: "mac", agents: [], version: nil)
+        XCTAssertEqual(app.devicePresence("mac"), .online)
+        app.deviceStore.addDevice(device("browser", .app))
+        app.deviceStore.setOnline("phone", true)
+        XCTAssertEqual(app.devicePresence("browser"), .online)
+        XCTAssertEqual(app.devicePresence("phone"), .online)
+    }
+
     func testOnlyBrokenStatesNeedFixing() {
         XCTAssertTrue(MacOnlineStatus.needsLoginItems.needsFixing)
         XCTAssertTrue(MacOnlineStatus.problem("x").needsFixing)

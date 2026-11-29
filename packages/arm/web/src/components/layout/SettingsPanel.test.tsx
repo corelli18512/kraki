@@ -238,6 +238,19 @@ describe('SettingsPanel native preferences parity', () => {
     expect(screen.getByText('Last online today')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove…' })).toBeInTheDocument();
   });
+  it('Devices: an online phone or browser is green after auth_ok; only a computer is amber until its greeting', () => {
+    useStore.getState().setDevices([
+      { id: 'z', name: 'Zulu', role: 'tentacle', online: true },
+      { id: 'b', name: 'Browser', role: 'app', online: true },
+    ]);
+    const { container } = open(); tab('Devices');
+    const dot = (name: string) => [...container.querySelectorAll('.kp-device')]
+      .find((row) => row.textContent?.includes(name))?.querySelector('.k-pdot');
+    expect(dot('Browser')).toHaveClass('is-online');
+    expect(dot('Zulu')).toHaveClass('is-greeting');
+    act(() => { useStore.getState().setDeviceGreeted('z'); });
+    expect(dot('Zulu')).toHaveClass('is-online');
+  });
   it('shows offline last-online metadata and sorts About diagnostics with offline suffixes', () => {
     useStore.setState({ devices: new Map([
       ['z', { id: 'z', name: 'Zulu', role: 'tentacle', online: true }],

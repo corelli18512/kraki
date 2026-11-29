@@ -128,6 +128,35 @@ final class ReconnectingIndicatorTests: XCTestCase {
         XCTAssertEqual(app.devicePresence("gone"), .unknown, "missing from the list: unknown, not offline")
     }
 
+    /// Only computers send a greeting: an online phone or this app is green
+    /// after sign-in, never amber forever; a computer is amber until its
+    /// greeting lands (through the real `DeviceStore` paths).
+    func testOnlyAComputerWaitsForItsGreeting() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kraki-greeting-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppState(testDatabase: try MessageDatabase(databaseURL: root.appendingPathComponent("m.sqlite")))
+        func device(_ id: String, _ role: DeviceRole, online: Bool = true) -> DeviceSummary {
+            DeviceSummary(id: id, name: id, role: role, kind: nil, publicKey: nil,
+                          encryptionKey: nil, online: online, lastSeen: nil, createdAt: nil)
+        }
+        app.hasCompletedInitialConnect = true
+        app.deviceStore.setDevices([device("box", .tentacle), device("phone", .app)])
+        XCTAssertEqual(app.devicePresence("phone"), .online, "a phone never sends a greeting")
+        XCTAssertEqual(app.devicePresence("box"), .awaitingGreeting)
+        app.deviceStore.setGreeting("box", name: "box", agents: [], version: nil)
+        XCTAssertEqual(app.devicePresence("box"), .online)
+
+        app.deviceStore.addDevice(device("browser", .app))
+        XCTAssertEqual(app.devicePresence("browser"), .online, "device_joined")
+        app.deviceStore.setOnline("phone", false)
+        app.deviceStore.setOnline("phone", true)
+        XCTAssertEqual(app.devicePresence("phone"), .online)
+        app.deviceStore.setOnline("box", false)
+        app.deviceStore.setOnline("box", true)
+        XCTAssertEqual(app.devicePresence("box"), .awaitingGreeting)
+        XCTAssertEqual(app.deviceStore.pendingGreetingIds, ["box"])
+    }
+
     /// The card's title tag and dot follow one presence: "offline" only for a
     /// computer known to be offline; amber while its greeting is pending.
     func testCardPresenceTagAndDot() throws {

@@ -25,6 +25,31 @@ describe('devicePresence', () => {
     expect(devicePresence(useStore.getState(), undefined)).toBe('unknown');
   });
 
+  // Only computers (tentacles) send a greeting: a phone, a browser or this
+  // app itself online is green, never amber forever (Settings › Devices).
+  it('only a computer waits for its greeting; an online phone or app is green (through the store)', () => {
+    const store = () => useStore.getState();
+    store().setDevices([
+      { id: 'box', name: 'Build Box', role: 'tentacle', online: true },
+      { id: 'phone', name: 'iPhone', role: 'app', online: true },
+    ]);
+    expect(devicePresence(store(), 'phone')).toBe('online');
+    expect(devicePresence(store(), 'box')).toBe('awaitingGreeting');
+    store().setDeviceGreeted('box');
+    expect(devicePresence(store(), 'box')).toBe('online');
+
+    // Joining later (device_joined) or coming back online (device_left, then a rejoin).
+    store().upsertDevice({ id: 'web', name: 'Browser', role: 'app', online: true });
+    expect(devicePresence(store(), 'web')).toBe('online');
+    store().setDeviceOnline('phone', false);
+    store().setDeviceOnline('phone', true);
+    expect(devicePresence(store(), 'phone')).toBe('online');
+    store().setDeviceOnline('box', false);
+    store().setDeviceOnline('box', true);
+    expect(devicePresence(store(), 'box')).toBe('awaitingGreeting');
+    expect([...store().pendingGreetingIds]).toEqual(['box']);
+  });
+
   it('this PC starting; other computers keep their own presence', () => {
     useStore.getState().setDevices([
       { id: 'pc', name: 'This PC', role: 'tentacle', online: false },
