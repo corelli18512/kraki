@@ -13,6 +13,8 @@ const sessions = [
   { id: 's-windows', title: 'Windows settings polish', deviceId: 'build', deviceName: 'Build Box', agent: 'claude', model: 'claude-sonnet-4', state: 'idle' },
 ];
 
+const greeting = { type: 'device_greeting', deviceId: 'studio', payload: { name: 'Studio Mac', agents: [{ type: 'code', id: 'claude', models: ['claude-sonnet-4'] }] } };
+
 test.describe('presence before auth', () => {
   test.use({ deviceScaleFactor: 2 });
   let server: MockRelayServer;
@@ -31,6 +33,9 @@ test.describe('presence before auth', () => {
       server.sendMessage(ws, { type: 'session_list', deviceId: 'build', payload: { sessions: [{ mode: 'auto', lastSeq: 0, readSeq: 0, messageCount: 0, createdAt: new Date().toISOString(), ...sessions[1] }] } });
       const rows = page.locator('.ksr');
       await expect(rows).toHaveCount(2, { timeout: 10_000 });
+      // Online but not greeted yet: amber (mockup v2); green once it greets.
+      await expect(page.locator('.ksr-devdot.is-greeting')).toHaveCount(1);
+      server.sendMessage(ws, greeting);
       await expect(page.locator('.ksr-devdot.is-online')).toHaveCount(1);
 
       // Reload: the persisted list is shown; the relay does not answer yet.
@@ -45,6 +50,7 @@ test.describe('presence before auth', () => {
       if (shotDir) await page.screenshot({ path: `${shotDir}/web-1-before-auth-${scheme}.png` });
 
       server.sendAuthOk(ws, { devices: [studio, build] });
+      server.sendMessage(ws, greeting);
       await expect(page.locator('.ksr-devdot.is-unknown')).toHaveCount(0);
       await expect(page.locator('.ksr-devdot.is-online')).toHaveCount(1);
       await expect(dots).toHaveCount(2);

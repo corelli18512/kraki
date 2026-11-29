@@ -120,6 +120,8 @@
 
 .ksb-status { display: flex; align-items: center; gap: 6px; padding: 2px 16px 6px; color: #b45309; font-size: 12px; }
 .ksb-spin { width: 12px; height: 12px; }
+/* The chat's --k colours do not exist in the sidebar: its own. */
+.ksb .kspinner { border-style: solid; border-width: 2px; border-color: color-mix(in srgb, var(--s-text-2) 28%, transparent); border-top-color: var(--s-text-2); }
 /* Wide: "Connecting…" over the bottom of the list, like the Mac sidebar's
  * notice (MacConnectionNoticeRow); the last row can scroll above it. */
 .ksb-notice { position: absolute; right: 0; bottom: 0; left: 0; z-index: 2; display: flex; height: 26px; align-items: center; gap: 7px; padding: 0 14px; border-top: 0.5px solid var(--s-border); background: color-mix(in srgb, var(--s-fill) 60%, var(--s-bg)); color: var(--s-text-2); font-size: 11px; font-weight: 500; }

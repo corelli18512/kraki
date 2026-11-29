@@ -99,6 +99,20 @@ describe('NewSessionComposer', () => {
     expect(screen.queryByText('Computers')).toBeNull();
   });
 
+  it('phone-width sheet before auth_ok: every computer with a ring, not the stale online list (mockup v2)', () => {
+    useStore.setState({ devices: new Map([
+      ['studio', { id: 'studio', name: 'Studio Mac', role: 'tentacle', online: true }],
+      ['box', { id: 'box', name: 'Build Box', role: 'tentacle', online: false }],
+    ]) });
+    const { container } = render(<NewSessionDialog open onClose={() => {}} />);
+    expect(screen.getByRole('button', { name: /Build Box/ })).toBeInTheDocument();
+    expect(container.querySelectorAll('.k-pdot.is-unknown')).toHaveLength(2);
+    expect(container.querySelector('.bg-emerald-400')).toBeNull();
+    act(() => { useStore.getState().setDevices([...useStore.getState().devices.values()]); });
+    expect(screen.queryByRole('button', { name: /Build Box/ })).toBeNull();
+    expect(container.querySelectorAll('.bg-emerald-400')).toHaveLength(1);
+  });
+
   it('preserves a caller-provided placeholder in every language', async () => {
     await i18next.changeLanguage('zh-Hans');
     render(<NewSessionComposer placeholder="User-provided instruction" />);

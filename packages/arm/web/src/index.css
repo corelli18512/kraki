@@ -292,7 +292,7 @@ body {
 .k-pdot.is-greeting { background: #fbbf24; }
 .k-pdot.is-unknown { border: 1px solid var(--color-text-muted); background: transparent; }
 .k-pdot.is-starting { background: transparent; }
-.k-pdot.is-starting .kspinner { position: absolute; top: -1px; left: -1px; width: calc(100% + 2px); height: calc(100% + 2px); border-width: 1.5px; }
+.k-pdot.is-starting .kspinner { position: absolute; top: -1px; left: -1px; width: calc(100% + 2px); height: calc(100% + 2px); border-style: solid; border-width: 1.5px; border-color: color-mix(in srgb, var(--color-text-muted) 35%, transparent); border-top-color: var(--color-text-secondary); }
 
 /* Forced colours (Windows high contrast) replace backgrounds, which erased the
  * status dots (unread, online/offline): keep their own colours. */

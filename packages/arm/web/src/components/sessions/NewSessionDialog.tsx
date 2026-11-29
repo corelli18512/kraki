@@ -5,6 +5,7 @@ import { wsClient } from '../../lib/ws-client';
 import type { ReasoningEffort, ContextTier } from '@kraki/protocol';
 import { useEscape } from '../../hooks/useEscape';
 import { availableUpdate } from '../../lib/device-update';
+import { DevicePresenceDot } from './DevicePresenceViews';
 
 interface Props {
   open: boolean;
@@ -56,7 +57,12 @@ export function NewSessionDialog({ open, onClose, onCreated }: Props) {
   const devices = useStore((s) => s.devices);
   const deviceAgents = useStore((s) => s.deviceAgents);
 
-  const tentacles = [...devices.values()].filter((d) => d.role === 'tentacle' && d.online);
+  // Before this page load's auth_ok the persisted online flags are stale:
+  // every computer, each with a ring (this PC's spinner while it starts), as
+  // the native pickers' one "Computers" group.
+  const presenceKnown = useStore((s) => s.presenceKnown);
+  const startingId = useStore((s) => s.thisPCStartingId);
+  const tentacles = [...devices.values()].filter((d) => d.role === 'tentacle' && (d.online || !presenceKnown));
   const deviceVersions = useStore((s) => s.deviceVersions);
   const deviceUpdates = useStore((s) => s.deviceUpdates);
   const [selectedDevice, setSelectedDevice] = useState('');
@@ -245,7 +251,9 @@ export function NewSessionDialog({ open, onClose, onCreated }: Props) {
                         : 'bg-surface-tertiary text-text-secondary hover:bg-surface-tertiary/80 hover:text-text-primary'
                     }`}
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${d.online ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+                    {presenceKnown
+                      ? <span className={`h-1.5 w-1.5 rounded-full ${d.online ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+                      : <DevicePresenceDot presence={d.id === startingId ? 'starting' : 'unknown'} className="k-pdot" />}
                     {d.name}
                     {availableUpdate(d, deviceUpdates, deviceVersions) && (
                       <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-kraki-400 ring-1 ring-white/70" title={t('newDialog.updateDetail')} aria-label={t('newDialog.update')} />
