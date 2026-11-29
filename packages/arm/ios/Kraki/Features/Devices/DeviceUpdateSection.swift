@@ -96,10 +96,17 @@ struct DeviceUpdateSection: View {
     @ViewBuilder
     private func footer(now: Date) -> some View {
         if store.updateProgress[device.id] == nil, let u = store.availableUpdate(for: device.id), u.remote {
-            Text(device.online
-                 ? "Kraki restarts on \(device.name). This takes about a minute; running sessions are asked about first."
-                 : "Available when \(device.name) is online.")
+            Text(Self.remoteUpdateFooter(device, presence: appState.devicePresence(device.id)))
         }
+    }
+
+    /// Under a remote update: what Update Now does, or that it waits for a
+    /// computer known to be offline — never "when it is online" before this
+    /// launch's first sign-in (`DevicePresence`).
+    static func remoteUpdateFooter(_ device: DeviceSummary, presence: DevicePresence) -> String {
+        presence.isKnownOffline
+            ? String(localized: "Available when \(device.name) is online.")
+            : String(localized: "Kraki restarts on \(device.name). This takes about a minute; running sessions are asked about first.")
     }
 
     /// What the section shows for one computer: one status row plus its

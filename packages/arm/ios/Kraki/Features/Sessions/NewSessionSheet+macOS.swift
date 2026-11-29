@@ -492,6 +492,10 @@ struct NewSessionComposer: View {
         // no "offline" hint (the sidebar says "Connecting…").
         if !appState.hasCompletedInitialConnect {
             EmptyView()
+        } else if DeviceChoiceList.showsStarting(startingId: startingComputerId, selectedId: selectedDeviceId,
+                                                  tentacles: tentacles) {
+            // This Mac coming online is neither "offline" nor "no computer".
+            SpinnerHint(text: String(localized: "This Mac is starting…")) { PresenceSpinner(size: 10, color: Color.textMuted) }
         } else if tentacles.isEmpty || onlineTentacles.isEmpty {
             hint("moon.zzz", String(localized: "No computer is online. Open Kraki on a computer to start a session there."))
         } else {
@@ -499,12 +503,8 @@ struct NewSessionComposer: View {
             case .ready:
                 EmptyView()
             case .connecting:
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text(selectedDevice.map { String(localized: "Connecting to \($0.name)…") }
-                         ?? String(localized: "Connecting to the computer…"))
-                        .font(.system(size: 11.5)).foregroundStyle(Color.textMuted)
-                }.padding(.leading, 4)
+                SpinnerHint(text: selectedDevice.map { String(localized: "Connecting to \($0.name)…") }
+                            ?? String(localized: "Connecting to the computer…")) { ProgressView().controlSize(.mini) }
             case .offline:
                 hint("moon.zzz", selectedDevice.map { String(localized: "\($0.name) is offline. Pick another one above.") }
                      ?? String(localized: "This computer is offline. Pick another one above."))
@@ -667,6 +667,21 @@ struct PillLabel: View {
     }
 }
 
+/// A status under the box with a small spinner before it ("Connecting to …",
+/// "This Mac is starting…").
+private struct SpinnerHint<Spinner: View>: View {
+    let text: String
+    @ViewBuilder var spinner: () -> Spinner
+
+    var body: some View {
+        HStack(spacing: 6) {
+            spinner()
+            Text(text).font(.system(size: 11.5)).foregroundStyle(Color.textMuted)
+        }
+        .padding(.leading, 4)
+    }
+}
+
 // MARK: - Choice lists (popover contents)
 
 /// One row in a pill's popover: mark, title, optional detail, checkmark.
@@ -705,7 +720,8 @@ struct ChoiceRow<Mark: View>: View {
     }
 }
 
-private struct ChoiceSection<Content: View>: View {
+/// A titled group of rows in a pill's popover.
+struct ChoiceSection<Content: View>: View {
     let title: String?
     @ViewBuilder var content: () -> Content
     var body: some View {
@@ -715,65 +731,6 @@ private struct ChoiceSection<Content: View>: View {
                     .foregroundStyle(Color.textMuted).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 2)
             }
             content()
-        }
-    }
-}
-
-struct DeviceChoiceList: View {
-    let online: [DeviceSummary]
-    let offline: [DeviceSummary]
-    let localId: String?
-    /// Before this launch's first sign-in: one "Computers" group with rings
-    /// (this Mac's spinner while it starts), not everything under Offline.
-    var presenceKnown = true
-    var startingId: String?
-    let selected: String
-    /// Computers with a newer Kraki available.
-    var updates: Set<String> = []
-    let choose: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if presenceKnown { groupedByPresence } else { unknownPresence }
-        }
-        .padding(8)
-    }
-
-    private var unknownPresence: some View {
-        ChoiceSection(title: String(localized: "Computers")) {
-            ForEach((online + offline).sorted { $0.name.localizedCompare($1.name) == .orderedAscending }, id: \.id) { d in
-                ChoiceRow(title: d.id == localId ? String(localized: "This Mac") : d.name,
-                          detail: updates.contains(d.id) ? String(localized: "Update available") : (d.id == localId ? d.name : nil),
-                          selected: d.id == selected,
-                          mark: { DevicePresenceDot(presence: d.id == startingId ? .starting : .unknown, size: 7) },
-                          action: { choose(d.id) })
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var groupedByPresence: some View {
-        ChoiceSection(title: String(localized: "Online")) {
-            ForEach(online, id: \.id) { d in
-                ChoiceRow(title: d.id == localId ? String(localized: "This Mac") : d.name,
-                          detail: updates.contains(d.id) ? String(localized: "Update available") : (d.id == localId ? d.name : nil),
-                          selected: d.id == selected,
-                          mark: { Image(systemName: d.id == localId ? "laptopcomputer" : "desktopcomputer")
-                                    .foregroundStyle(Color(hex: 0x34D399)) },
-                          action: { choose(d.id) })
-            }
-        }
-        if !offline.isEmpty {
-            ChoiceSection(title: String(localized: "Offline")) {
-                ForEach(offline.prefix(6), id: \.id) { d in
-                    ChoiceRow(title: d.name, detail: String(localized: "Open Kraki on it to use it"), enabled: false,
-                              mark: { Image(systemName: "desktopcomputer").foregroundStyle(Color.textMuted) })
-                }
-                if offline.count > 6 {
-                    Text("and \(offline.count - 6) more offline").font(.system(size: 10.5))
-                        .foregroundStyle(Color.textMuted).padding(.horizontal, 10).padding(.top, 2)
-                }
-            }
         }
     }
 }

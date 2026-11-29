@@ -294,17 +294,23 @@ struct MacChatView: View {
     private var chatTopControls: some View {
         ZStack {
             if let session, !modePickerExpanded {
+                // "Connecting…" with its spinner while the relay link is
+                // down for a moment (also a cold start), as on iPhone and web.
+                let status = appState.conversationTitleStatus(syncing: showsSyncing)
                 Button {
                     sessionInfo = SessionInfoPresentation(startsRenaming: false)
                 } label: {
-                    Text(showsSyncing ? String(localized: "Syncing…") : session.displayTitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(showsSyncing ? Color.textSecondary : Color.textTitle)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 15)
-                        .frame(height: MacChatHeaderMetrics.controlHeight)
-                        .contentShape(Capsule())
+                    HStack(spacing: 6) {
+                        if appState.showsReconnecting { PresenceSpinner(size: 11, color: Color.textSecondary) }
+                        Text(status ?? session.displayTitle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(status != nil ? Color.textSecondary : Color.textTitle)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .padding(.horizontal, 15)
+                    .frame(height: MacChatHeaderMetrics.controlHeight)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .modifier(MacGlassCapsule())

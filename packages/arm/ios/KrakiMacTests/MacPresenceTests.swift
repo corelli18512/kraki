@@ -160,7 +160,7 @@ final class MacPresenceTests: XCTestCase {
         XCTAssertEqual(MacComposerOfflineHint.hint(presence: .starting, deviceName: "Macbook"),
                        .init(text: "Macbook is starting — messages will be sent when it's online", starting: true))
         XCTAssertEqual(MacComposerOfflineHint.hint(presence: .offline, deviceName: "Macbook"),
-                       .init(text: "Macbook is offline — message will deliver when it reconnects.", starting: false))
+                       .init(text: "Macbook is offline — messages will be sent when it reconnects", starting: false))
         XCTAssertNil(MacComposerOfflineHint.hint(presence: .unknown, deviceName: "Macbook"))
         XCTAssertNil(MacComposerOfflineHint.hint(presence: .online, deviceName: "Macbook"))
         XCTAssertNil(MacComposerOfflineHint.hint(presence: .awaitingGreeting, deviceName: "Macbook"))

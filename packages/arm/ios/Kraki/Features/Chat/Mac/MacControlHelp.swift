@@ -191,10 +191,10 @@ enum MacComposerOfflineHint {
         switch presence {
         case .offline:
             if let deviceName {
-                return Hint(text: String(localized: "\(deviceName) is offline — message will deliver when it reconnects."),
+                return Hint(text: String(localized: "\(deviceName) is offline — messages will be sent when it reconnects"),
                             starting: false)
             }
-            return Hint(text: String(localized: "Device is offline — message will deliver when it reconnects."), starting: false)
+            return Hint(text: String(localized: "Device is offline — messages will be sent when it reconnects"), starting: false)
         case .starting:
             return Hint(text: deviceName.map { String(localized: "\($0) is starting — messages will be sent when it's online") }
                         ?? String(localized: "This Mac is starting — messages will be sent when it's online"),

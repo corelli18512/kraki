@@ -51,7 +51,7 @@ final class ReconnectingIndicatorTests: XCTestCase {
         // Cached devices are all restored offline: unknown presence is not offline.
         XCTAssertNil(IOSComposerOfflineNotice.text(deviceOnline: false, deviceName: "Studio", presenceKnown: false))
         XCTAssertEqual(IOSComposerOfflineNotice.text(deviceOnline: false, deviceName: "Studio", presenceKnown: true),
-                       "Studio is offline — message will deliver when it reconnects.")
+                       "Studio is offline — messages will be sent when it reconnects")
         let session = SessionInfo(id: "s", deviceId: "d", deviceName: "Studio", agent: "pi", model: "m", title: "t",
                                   state: .idle, mode: .auto, lastSeq: 1, readSeq: 1, messageCount: 1,
                                   createdAt: Date(), pinned: false)
@@ -116,6 +116,10 @@ final class ReconnectingIndicatorTests: XCTestCase {
         XCTAssertEqual(unknown.statusLabel, "Unknown")
         XCTAssertEqual(unknown.listDetail, "Status unknown")
         XCTAssertTrue(NewSessionSheet.isPickable(unknown), "the picker does not grey it out as offline")
+        XCTAssertEqual(ComputerTrustState.pairing.explanation(computer: "Build Box", presence: unknown),
+                       "Confirming the pairing with Build Box…", "pairing text")
+        XCTAssertEqual(DeviceUpdateSection.remoteUpdateFooter(box, presence: unknown),
+                       "Kraki restarts on Build Box. This takes about a minute; running sessions are asked about first.")
 
         app.hasCompletedInitialConnect = true
         let offline = app.devicePresence("box")
@@ -125,6 +129,9 @@ final class ReconnectingIndicatorTests: XCTestCase {
         XCTAssertEqual(offline.statusLabel, "Offline")
         XCTAssertNil(offline.listDetail)
         XCTAssertFalse(NewSessionSheet.isPickable(offline))
+        XCTAssertEqual(ComputerTrustState.pairing.explanation(computer: "Build Box", presence: offline),
+                       "Build Box is offline. Pairing finishes automatically when it's back online.")
+        XCTAssertEqual(DeviceUpdateSection.remoteUpdateFooter(box, presence: offline), "Available when Build Box is online.")
         XCTAssertEqual(app.devicePresence("gone"), .unknown, "missing from the list: unknown, not offline")
     }
 

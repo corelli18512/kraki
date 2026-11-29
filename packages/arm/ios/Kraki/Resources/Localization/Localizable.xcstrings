@@ -917,12 +917,12 @@
         }
       }
     },
-    "%@ is offline — message will deliver when it reconnects." : {
+    "%@ is offline — messages will be sent when it reconnects" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 已离线，将在重新连接后发送消息。"
+            "value" : "%@ 已离线 — 重新连接后将发送消息"
           }
         }
       }
@@ -4152,12 +4152,12 @@
         }
       }
     },
-    "Device is offline — message will deliver when it reconnects." : {
+    "Device is offline — messages will be sent when it reconnects" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设备已离线，将在重新连接后发送消息。"
+            "value" : "设备已离线 — 重新连接后将发送消息"
           }
         }
       }
@@ -12363,6 +12363,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台 Mac 正在启动"
+          }
+        }
+      }
+    },
+    "This Mac is starting…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 正在启动…"
           }
         }
       }
