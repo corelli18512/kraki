@@ -173,6 +173,15 @@ final class MacPresenceTests: XCTestCase {
                                               deviceName: "Macbook", presence: .offline), "Macbook is offline")
     }
 
+    /// The empty conversation's "The session device is offline…" only for a
+    /// computer known to be offline.
+    func testEmptyConversationBlamesOnlyAKnownOfflineComputer() {
+        XCTAssertTrue(MacChatView.emptyConversationSaysOffline(.offline, deviceOnline: false))
+        XCTAssertFalse(MacChatView.emptyConversationSaysOffline(.unknown, deviceOnline: false), "before the first sign-in")
+        XCTAssertFalse(MacChatView.emptyConversationSaysOffline(.starting, deviceOnline: false), "this Mac starting")
+        XCTAssertFalse(MacChatView.emptyConversationSaysOffline(.online, deviceOnline: true))
+    }
+
     /// One presence for every Mac screen (rows, Devices, picker, session
     /// info): unknown before the first sign-in or for a computer missing from
     /// the list, amber while its greeting is pending, starting for this Mac.

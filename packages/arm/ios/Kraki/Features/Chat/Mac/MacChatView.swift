@@ -12,6 +12,7 @@ struct MacChatView: View {
     let onOpenHTMLArtifact: (ContentRef) -> Void
 
     @Environment(AppState.self) private var appState
+    @Environment(\.startingComputerId) private var startingComputerId
     @State private var hasMaterializedLatest = false
     /// "Syncing…" in the title once a catch-up has lasted a moment. (The
     /// connection itself is reported once, in the sidebar header.)
@@ -418,18 +419,28 @@ struct MacChatView: View {
         }
     }
 
+    /// The empty conversation blames the computer only when it is known to
+    /// be offline: not before this launch's first sign-in, not this Mac while
+    /// its service starts (as the composer hint).
+    static func emptyConversationSaysOffline(_ presence: DevicePresence?, deviceOnline: Bool) -> Bool {
+        presence?.isKnownOffline ?? !deviceOnline
+    }
+
     private func emptyConversationState(_ viewModel: ChatViewModel) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: viewModel.isDeviceOnline ? "bubble.left" : "wifi.slash")
+        let offline = Self.emptyConversationSaysOffline(
+            session.map { appState.devicePresence($0.deviceId, startingComputerId: startingComputerId) },
+            deviceOnline: viewModel.isDeviceOnline)
+        return VStack(spacing: 10) {
+            Image(systemName: offline ? "wifi.slash" : "bubble.left")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(Color.textMuted)
             Text("No conversation messages")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.textTitle)
             Text(
-                viewModel.isDeviceOnline
-                    ? String(localized: "This session has no messages to display yet.")
-                    : String(localized: "The session device is offline and no cached conversation is available.")
+                offline
+                    ? String(localized: "The session device is offline and no cached conversation is available.")
+                    : String(localized: "This session has no messages to display yet.")
             )
             .font(.system(size: 12))
             .foregroundStyle(Color.textSecondary)

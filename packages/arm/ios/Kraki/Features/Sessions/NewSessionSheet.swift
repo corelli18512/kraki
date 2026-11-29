@@ -25,6 +25,11 @@ struct NewSessionSheet: View {
     @State private var headerHeight: CGFloat = 0
     @State private var formCardHeight: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
+    #if DEBUG
+    /// Screenshots (IOSConnectionStateShots): open on the computer picker.
+    private let opensOnDevicePicker: Bool
+    init(opensOnDevicePicker: Bool = false) { self.opensOnDevicePicker = opensOnDevicePicker }
+    #endif
 
     private enum Screen: Equatable {
         case form
@@ -172,7 +177,12 @@ struct NewSessionSheet: View {
         .animation(.easeInOut(duration: 0.22), value: sheetHeight)
         .presentationDragIndicator(.hidden)
         .presentationBackground(.clear)
-        .onAppear { selectDefaults() }
+        .onAppear {
+            selectDefaults()
+            #if DEBUG
+            if opensOnDevicePicker { screen = .devicePicker }
+            #endif
+        }
         // Computers and their agents can arrive while the sheet is open (the
         // first computer joins, a greeting lands after the computer was
         // picked): fill in what is still unset, as reopening the sheet would.
@@ -339,12 +349,18 @@ struct NewSessionSheet: View {
 
     // MARK: - Picker Card
 
+    /// Not known yet (before this launch's first sign-in): selectable, like
+    /// the Mac and web pickers (Start still waits for a reachable computer);
+    /// only a computer known to be offline is not.
+    static func isPickable(_ presence: DevicePresence) -> Bool { !presence.isKnownOffline }
+
     private var devicePickerCard: some View {
         AlwaysScrollableArea {
             VStack(spacing: 0) {
                 ForEach(Array(pickerDevices.enumerated()), id: \.element.id) { index, device in
+                    let pickable = Self.isPickable(appState.devicePresence(device.id))
                     Button {
-                        guard device.online else { return }
+                        guard pickable else { return }
                         selectedDeviceId = device.id
                         SessionPrefs.saveLastDevice(device.id)
                         goBack()
@@ -378,7 +394,7 @@ struct NewSessionSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!device.online)
+                    .disabled(!pickable)
 
                     if index < pickerDevices.count - 1 {
                         Divider().padding(.leading, 16)

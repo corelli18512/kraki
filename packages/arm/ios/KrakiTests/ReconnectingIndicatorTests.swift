@@ -115,6 +115,7 @@ final class ReconnectingIndicatorTests: XCTestCase {
         XCTAssertEqual(DeviceDetailView.lastOnline(box, presenceKnown: false, formatted: "Nov 1"), "—")
         XCTAssertEqual(unknown.statusLabel, "Unknown")
         XCTAssertEqual(unknown.listDetail, "Status unknown")
+        XCTAssertTrue(NewSessionSheet.isPickable(unknown), "the picker does not grey it out as offline")
 
         app.hasCompletedInitialConnect = true
         let offline = app.devicePresence("box")
@@ -123,6 +124,7 @@ final class ReconnectingIndicatorTests: XCTestCase {
         XCTAssertEqual(DeviceDetailView.lastOnline(box, presenceKnown: true, formatted: "Nov 1"), "Nov 1")
         XCTAssertEqual(offline.statusLabel, "Offline")
         XCTAssertNil(offline.listDetail)
+        XCTAssertFalse(NewSessionSheet.isPickable(offline))
         XCTAssertEqual(app.devicePresence("gone"), .unknown, "missing from the list: unknown, not offline")
     }
 
