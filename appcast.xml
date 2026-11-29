@@ -6,6 +6,28 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Kraki</title>
         <item>
+            <title>0.2.94</title>
+            <pubDate>Sun, 29 Nov 2026 12:55:03 +0000</pubDate>
+            <link>https://kraki.chat</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/corelli18512/kraki/releases/tag/mac-v0.2.94</sparkle:fullReleaseNotesLink>
+            <sparkle:version>96</sparkle:version>
+            <sparkle:shortVersionString>0.2.94</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Kraki for Mac 0.2.94
+
+- **Starts faster**: Kraki for Mac now signs in with this Mac's own device key, which it keeps in your login keychain. A Mac that has signed in before connects in a moment instead of going through the slower full sign-in. If that doesn't work, Kraki quietly falls back to the full sign-in.
+- **Signing in when the network is slow**: Kraki checks that the connection still works and keeps waiting (up to 25 seconds), so a slow sign-in finishes instead of starting over.
+- **Every device shows the same status**: green means online. A gray dot with an **offline** tag means the computer is offline. A hollow ring means Kraki doesn't know yet; before you are signed in, a computer is never called offline. Amber means a computer just came online and is still connecting. iPhone, Mac and Windows now all show status this way.
+- **While this Mac's built-in Kraki is starting**, its sessions show a **starting** tag with a spinner. New Session lists this Mac as "Starting…", not as offline, and the status line says "This Mac is starting…".
+- While Kraki is connecting, the conversation title shows "Connecting…" with a spinner. A conversation whose computer is offline says "*Name* is offline — messages will be sent when it reconnects" just above the message box.
+- Settings › Devices and Session Info say "Status unknown" until you are signed in. **Remove…** is no longer offered for this Mac while it is starting.
+- Smoother while replies stream in: saving messages no longer makes the window stall now and then.
+- While the agent is working, × on an image that is still being prepared removes it, and Kraki stops preparing it.
+- Built-in Kraki stays at 0.39.1.
+]]></description>
+            <enclosure url="https://github.com/corelli18512/kraki/releases/download/mac-v0.2.94/Kraki.app.zip" length="94808501" type="application/octet-stream" sparkle:edSignature="8jZANTeu9MrVdBin6KXheibiDqXBXqGqUIGhiXWBLHhKI7o2rUXc7j1tb3F3NvgGZXYYfQlsC3BdOHAFOF7DBA=="/>
+        </item>
+        <item>
             <title>0.2.93</title>
             <pubDate>Thu, 26 Nov 2026 08:16:42 +0000</pubDate>
             <link>https://kraki.chat</link>
@@ -52,25 +74,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ]]></description>
             <enclosure url="https://github.com/corelli18512/kraki/releases/download/mac-v0.2.92/Kraki.app.zip" length="94871100" type="application/octet-stream" sparkle:edSignature="jeoBsIyZRJa0akH20RmeBZ2MDzuPYEQcDgfJsgxZ9RxU/8D5DLCSk9i9YV4jxPIwkDis1Qe3hOIBHW8fraCZCA=="/>
         </item>
-        <item>
-            <title>0.2.91</title>
-            <pubDate>Tue, 20 Oct 2026 21:18:47 +0000</pubDate>
-            <link>https://kraki.chat</link>
-            <sparkle:fullReleaseNotesLink>https://github.com/corelli18512/kraki/releases/tag/mac-v0.2.91</sparkle:fullReleaseNotesLink>
-            <sparkle:version>93</sparkle:version>
-            <sparkle:shortVersionString>0.2.91</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Kraki for Mac 0.2.91
-
-- Fixed agents losing access to Documents, Desktop and other protected folders ("Operation not permitted") after an app update. Kraki now restarts its background service when an update replaces it, so Full Disk Access keeps working without restarting Kraki yourself.
-- Long chat histories fill the window without needing a scroll first, and live action cards refresh when their content changes.
-- After first setup, Kraki offers to connect your phone right away.
-]]></description>
-            <enclosure url="https://github.com/corelli18512/kraki/releases/download/mac-v0.2.91/Kraki.app.zip" length="93980577" type="application/octet-stream" sparkle:edSignature="fIop9sxqw9uaYWARizlKucHTHJeO1TSZsKR+1bJCPCbacM2UdMHJX7y8ESXTE6gCyUhVKS7YLzZZ05V1u+U6Ag=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: e/g1V6GML/M990DCqSo7zRv165TU8WGR4pSst/rQngAYz4M8D9dJOAI+jTfGhHKomUUCnE4JhOHUUW6K97SYCQ==
-length: 7840
+edSignature: HGcLVMJ5bQWvvjDpZ24CdS7PgDPmCLPP1KT+KHJ7MtuSsYvFFD/HPw0hFMC/EY5YQwrKcjXv2cirSAT1bQdAAw==
+length: 9050
 -->
