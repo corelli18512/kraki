@@ -41,7 +41,8 @@ struct DevicesPane: View {
                                   isThisMac: device.id == tentacleCLI.configInfo?.deviceId,
                                   canRemove: appState.hasCompletedInitialConnect
                                       && Self.canRemove(device, appDeviceId: appState.deviceId,
-                                                        thisMacDeviceId: tentacleCLI.configInfo?.deviceId),
+                                                        thisMacDeviceId: tentacleCLI.configInfo?.deviceId,
+                                                        startingComputerId: tentacleCLI.startingComputerId),
                                   onRemove: { removing = device },
                                   onRename: { nameDraft = device.name; renaming = device })
                     }
@@ -110,8 +111,12 @@ struct DevicesPane: View {
 
     /// Same rule as iPhone: an offline device that is neither this app nor
     /// the Kraki built into this Mac.
-    static func canRemove(_ device: DeviceSummary, appDeviceId: String?, thisMacDeviceId: String?) -> Bool {
+    /// Never this app, this Mac, or this Mac while its row says "Starting…"
+    /// (before the first status poll only `startingComputerId` knows it).
+    static func canRemove(_ device: DeviceSummary, appDeviceId: String?, thisMacDeviceId: String?,
+                          startingComputerId: String? = nil) -> Bool {
         !device.online && device.id != appDeviceId && device.id != thisMacDeviceId
+            && device.id != startingComputerId
     }
 }
 

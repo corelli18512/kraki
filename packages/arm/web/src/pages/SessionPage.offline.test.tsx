@@ -95,3 +95,10 @@ it('mockup v2: this PC\'s session while its service starts says "starting" with 
   expect(screen.queryByTestId('chat-starting-hint')).toBeNull();
   expect(banner()).not.toBeNull();
 });
+
+it('the hint names the computer by its current name (renamed since the session started), like iPhone and Mac', () => {
+  act(() => { useStore.getState().setDevices([{ id: 'd', name: 'Studio', role: 'tentacle', online: false }]); });
+  page();
+  act(() => { vi.advanceTimersByTime(RECONNECTING_DEBOUNCE_MS * 2); });
+  expect(screen.getByTestId('chat-offline-hint')).toHaveTextContent('Studio is offline — messages will be sent when it reconnects');
+});

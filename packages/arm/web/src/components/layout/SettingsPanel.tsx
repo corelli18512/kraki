@@ -512,20 +512,26 @@ export function SettingsPanel({
       <SettingsSection title={t('tabs.devices')}>
         {[...state.devices.values()]
           .sort((a, b) => a.name.localeCompare(b.name))
-          .map((d) => (
+          .map((d) => {
+            const presence = devicePresence(state, d.id);
+            // Same trailing text as Mac Settings › Devices and the Devices page.
+            const detail = presence === 'unknown' ? t('common:presence.unknown')
+              : presence === 'starting' ? t('common:presence.starting') : null;
+            return (
             <div key={d.id} className="kp-device">
               <div className="kp-row" style={{ gap: 10 }}>
                 {/* Before this page load's auth_ok the persisted presence is
-                    stale: a ring, no "Last online", no Remove. */}
-                <DevicePresenceDot presence={devicePresence(state, d.id)} className="k-pdot is-lg" />
+                    stale: a ring, "Status unknown", no "Last online", no Remove. */}
+                <DevicePresenceDot presence={presence} className="k-pdot is-lg" decorative={!!detail} />
                 <div className="min-w-0 flex-1">
                   <div className="kp-device-name flex font-medium"><DeviceNameEditor device={d} /></div>
                   <div className="kp-device-meta">
                     <span className="text-[10px] font-semibold uppercase tracking-[.4px]">{d.role === 'tentacle' ? t('devices.computer') : t('devices.app')}</span>
                     {d.role === 'tentacle' && <span>{state.deviceVersions.get(d.id)}</span>}
-                    {devicePresence(state, d.id) === 'offline' && deviceLastOnline(d.lastSeen) && <span>{t('devices.lastOnline', { time: deviceLastOnline(d.lastSeen) })}</span>}
+                    {presence === 'offline' && deviceLastOnline(d.lastSeen) && <span>{t('devices.lastOnline', { time: deviceLastOnline(d.lastSeen) })}</span>}
                   </div>
                 </div>
+                {detail && <span className="shrink-0 text-[11px] text-text-muted" data-testid="device-presence-detail">{detail}</span>}
                 {state.presenceKnown && builtInKnown && !d.online && d.id !== state.deviceId && d.id !== builtInId ? (
                   <button type="button" className="kp-button" onClick={() => setRemoving(d)}>
                     {t('devices.removeAction')}
@@ -538,7 +544,8 @@ export function SettingsPanel({
               </div>
               <DeviceUpdateBox device={d} />
             </div>
-          ))}
+            );
+          })}
       </SettingsSection>
       {desktop?.builtIn?.connectPhone && (
         <SettingsSection>

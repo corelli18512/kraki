@@ -224,7 +224,7 @@ describe('SettingsPanel native preferences parity', () => {
     ]) });
     const { container } = open(); tab('Devices');
     expect(container.querySelectorAll('.k-pdot.is-unknown')).toHaveLength(2);
-    expect(screen.getAllByRole('img', { name: 'Status unknown' })).toHaveLength(2);
+    expect(screen.getAllByText('Status unknown')).toHaveLength(2);
     expect(container.querySelector('.k-pdot.is-offline')).toBeNull();
     // Nothing that calls it offline: no stale "Last online", no Remove.
     expect(screen.queryByText('Last online today')).toBeNull();
@@ -237,6 +237,21 @@ describe('SettingsPanel native preferences parity', () => {
     expect(container.querySelectorAll('.k-pdot.is-offline')).toHaveLength(1);
     expect(screen.getByText('Last online today')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove…' })).toBeInTheDocument();
+  });
+  it('Devices: says "Status unknown" before auth_ok and "Starting…" for this PC, like Mac Settings › Devices', () => {
+    useStore.setState({ devices: new Map([
+      ['z', { id: 'z', name: 'Zulu', role: 'tentacle', online: true }],
+      ['pc', { id: 'pc', name: 'This PC', role: 'tentacle', online: false }],
+    ]), thisPCStartingId: 'pc' });
+    const { container } = open(); tab('Devices');
+    const row = (name: string) => [...container.querySelectorAll('.kp-device')].find((r) => r.textContent?.includes(name));
+    expect(row('Zulu')).toHaveTextContent('Status unknown');
+    expect(row('This PC')).toHaveTextContent('Starting…');
+    // Read once: the trailing text, not the dot as well.
+    expect(screen.queryByRole('img', { name: 'Status unknown' })).toBeNull();
+    act(() => { useStore.getState().setDevices([...useStore.getState().devices.values()]); });
+    expect(row('Zulu')).not.toHaveTextContent('Status unknown');
+    expect(row('This PC')).toHaveTextContent('Starting…');
   });
   it('Devices: an online phone or browser is green after auth_ok; only a computer is amber until its greeting', () => {
     useStore.getState().setDevices([
