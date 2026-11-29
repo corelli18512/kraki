@@ -41,9 +41,9 @@ final class MacConnectionStateShots: XCTestCase {
 
     private func drain(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
-    private func device(_ id: String, _ name: String, online: Bool) -> DeviceSummary {
-        DeviceSummary(id: id, name: name, role: .tentacle, kind: .desktop, publicKey: nil, encryptionKey: nil,
-                      online: online, lastSeen: "2026-11-20T10:00:00Z", createdAt: nil)
+    private func device(_ id: String, _ name: String, online: Bool, role: DeviceRole = .tentacle) -> DeviceSummary {
+        DeviceSummary(id: id, name: name, role: role, kind: role == .tentacle ? .desktop : nil, publicKey: nil,
+                      encryptionKey: nil, online: online, lastSeen: "2026-11-20T10:00:00Z", createdAt: nil)
     }
 
     /// The mockup's rows: Studio Mac online, Build Box offline, a session of a
@@ -53,8 +53,13 @@ final class MacConnectionStateShots: XCTestCase {
         let app = AppState(testDatabase: try MessageDatabase(databaseURL: root.appendingPathComponent("\(UUID()).sqlite")))
         app.testOutboundMessageHandler = { _, _, _ in true }
         // Before the first sign-in the cached list is restored all offline.
+        // Settings › Devices also lists the phone and this app (green once
+        // signed in: only computers wait for a greeting).
         app.deviceStore.setDevices([device("studio", "Studio Mac", online: signedIn), device("build", "Build Box", online: false),
-                                    device("desk", "Desk PC", online: signedIn), device("macbook", "Macbook", online: false)])
+                                    device("desk", "Desk PC", online: signedIn), device("macbook", "Macbook", online: false),
+                                    device("iphone", "iPhone", online: signedIn, role: .app),
+                                    device("mac-app", "Kraki on Macbook", online: signedIn, role: .app)])
+        app.deviceId = "mac-app"
         app.deviceStore.setGreeting("studio", name: "Studio Mac",
                                     agents: [AgentCapabilities(type: "code", id: "claude", models: ["claude-opus"], modelDetails: nil)],
                                     version: nil)
@@ -74,6 +79,10 @@ final class MacConnectionStateShots: XCTestCase {
                 messageCount: 3, createdAt: created, pinned: false)
             app.sessionStore.sessionPreviews[row.0] = SessionPreview(
                 text: row.4, type: "agent", timestamp: ISO8601.withFractional.string(from: created))
+            // The cached conversation, caught up (its title is not "Syncing…").
+            app.messageStore.ingestBatch(row.0, [ChatMessage(type: "agent_message", seq: 3, sessionId: row.0, deviceId: nil,
+                                                             timestamp: nil, payload: ["content": AnyCodable(row.4)])])
+            _ = app.messageStore.loadInitialWindow(row.0)
         }
         app.hasStoredCredentials = true
         app.hasCompletedInitialConnect = signedIn
@@ -123,8 +132,9 @@ final class MacConnectionStateShots: XCTestCase {
         try render(mainWindow(app), "mac-2-connecting", size: NSSize(width: 820, height: 470))
     }
 
-    /// ③ The chat composer: this Mac starting (hint with a spinner), a truly
-    /// offline computer (unchanged hint) and, before sign-in, no hint.
+    /// ③ The chat: this Mac starting (hint with a spinner), a truly offline
+    /// computer (unchanged hint) and, before sign-in, no hint and the title
+    /// "Connecting…" with a spinner.
     func testShot3Chat() throws {
         let app = try makeApp(signedIn: true)
         try render(mainWindow(app, selected: "s-voice"), "mac-3-chat-starting", size: NSSize(width: 980, height: 470))
@@ -150,6 +160,28 @@ final class MacConnectionStateShots: XCTestCase {
         let session = try XCTUnwrap(app.sessionStore.sessions["s-windows"])
         try render(MacSessionInfoSheet(session: session).environment(app).frame(width: 420),
                    "mac-4-session-info", size: NSSize(width: 420, height: 560))
+    }
+
+    /// ④ After sign-in: Settings › Devices (phone and this app green, Desk PC
+    /// amber until its greeting, this Mac "Starting…"); the picker lists this
+    /// Mac while it starts with the computers you can use, and the status
+    /// under the box says "This Mac is starting…", not "No computer is online".
+    func testShot4SignedInDevicesAndPicker() throws {
+        let app = try makeApp(signedIn: true)
+        let cli = TentacleCLIManager()
+        try render(DevicesPane().environment(app).environment(cli), "mac-4-devices-signed-in", size: NSSize(width: 560, height: 560))
+        let tentacles = app.deviceStore.tentacleDevices
+        try render(DeviceChoiceList(online: tentacles.filter(\.online), offline: tentacles.filter { !$0.online },
+                                    localId: "macbook", startingId: cli.startingComputerId, selected: "studio", choose: { _ in })
+                    .frame(width: 280).background(Color.surfacePrimary),
+                   "mac-4-new-session-starting", size: NSSize(width: 280, height: 260))
+        // Only this Mac (starting) and an offline computer: the status line.
+        let alone = try makeApp(signedIn: true)
+        alone.deviceStore.setDevices([device("macbook", "Macbook", online: false), device("build", "Build Box", online: false)])
+        try render(NewSessionComposer().environment(alone).environment(cli)
+                    .environment(\.startingComputerId, cli.startingComputerId)
+                    .padding(16).frame(width: 620).background(Color.surfacePrimary),
+                   "mac-4-new-session-status", size: NSSize(width: 620, height: 230))
     }
 }
 #endif

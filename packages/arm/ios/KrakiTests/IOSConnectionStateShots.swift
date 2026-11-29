@@ -66,6 +66,11 @@ final class IOSConnectionStateShots: XCTestCase {
                 state: .idle, mode: .auto, lastSeq: 3, readSeq: 3, messageCount: 3, createdAt: created, pinned: false)
             app.sessionStore.sessionPreviews[row.0] = SessionPreview(
                 text: row.4, type: "agent", timestamp: ISO8601.withFractional.string(from: created))
+            // The cached conversation (a returning user's cold start shows it
+            // with its composer, as in the mockup's chat).
+            app.messageStore.ingestBatch(row.0, [ChatMessage(type: "agent_message", seq: 3, sessionId: row.0, deviceId: nil,
+                                                             timestamp: nil, payload: ["content": AnyCodable(row.4)])])
+            _ = app.messageStore.loadInitialWindow(row.0)
         }
         app.hasStoredCredentials = true
         app.hasCompletedInitialConnect = signedIn
@@ -88,6 +93,16 @@ final class IOSConnectionStateShots: XCTestCase {
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
             try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent("\(name)-\(suffix).png"))
+            // drawHierarchy draws Liquid Glass from a snapshot (a glass card
+            // showed a faint copy of the header above it): with
+            // TEST_RUNNER_KRAKI_CONNSTATE_SCREEN=1 the page stays up while
+            // `xcrun simctl io … screenshot` captures the composited screen.
+            if ProcessInfo.processInfo.environment["KRAKI_CONNSTATE_SCREEN"] == "1" {
+                let marker = dir.appendingPathComponent("\(name)-\(suffix).ready")
+                try Data().write(to: marker)
+                let deadline = Date().addingTimeInterval(15)
+                while FileManager.default.fileExists(atPath: marker.path), Date() < deadline { drain(0.2) }
+            }
         }
     }
 
@@ -121,7 +136,8 @@ final class IOSConnectionStateShots: XCTestCase {
     func testShot4DevicesPickerInfo() throws {
         let app = try makeApp(signedIn: false)
         try shoot(NavigationStack { DeviceListView() }.environment(app), "ios-4-devices")
-        try shoot(NewSessionSheet(opensOnDevicePicker: true).environment(app), "ios-4-new-session", settle: 2.0)
+        // Long enough for the push to the picker to finish (no faded title left).
+        try shoot(NewSessionSheet(opensOnDevicePicker: true).environment(app), "ios-4-new-session", settle: 4.0)
         let session = try XCTUnwrap(app.sessionStore.sessions["s-windows"])
         try shoot(SessionInfoSheet(session: session).environment(app), "ios-4-session-info")
     }

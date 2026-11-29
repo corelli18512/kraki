@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { WebSocket } from 'ws';
 import { MockRelayServer } from './helpers/mock-ws-server';
 
@@ -11,6 +11,10 @@ const studio = { id: 'studio', name: 'Studio Mac', role: 'tentacle', kind: 'desk
 const build = { id: 'build', name: 'Build Box', role: 'tentacle', kind: 'desktop', online: false };
 const desk = { id: 'desk', name: 'Desk PC', role: 'tentacle', kind: 'desktop', online: true };
 const thisPC = { id: 'this-pc', name: 'This PC', role: 'tentacle', kind: 'desktop', online: false };
+// Settings › Devices also lists the phone and this app itself (auth_ok's
+// deviceId): green once signed in — only computers wait for a greeting.
+const phone = { id: 'iphone', name: 'iPhone', role: 'app', online: true };
+const thisApp = { id: 'test-device', name: 'Kraki on This PC', role: 'app', online: true };
 // "Old MacBook" has sessions but is missing from the device list: unknown
 // (its id doubles as the name the row shows for a computer not in the list).
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
@@ -31,7 +35,9 @@ async function mockDesktop(page: Page, relay: string) {
     (window as unknown as { krakiDesktop: unknown }).krakiDesktop = {
       platform: 'win32', deviceName: 'This PC', version: '0.50.0', oauthRedirectOrigin: 'http://localhost',
       notify: noop, setBadge: noop, setNeedsYou: noop, setLanguage: noop,
-      onOpenSession: () => noop, onOpen: () => noop,
+      onOpenSession: () => noop,
+      // The tray's "Settings…" (tests open Settings this way).
+      onOpen: (what: string, open: () => void) => { ((window as unknown as { __krakiOpen?: Record<string, () => void> }).__krakiOpen ??= {})[what] = open; return noop; },
       builtIn: {
         state: async () => ({
           available: true, version: '0.50.0', configured: true, signedIn: true, deviceName: 'This PC', deviceId: 'this-pc',
@@ -65,7 +71,7 @@ async function signIn(server: MockRelayServer, page: Page, url: string, opts: { 
   const paired = server.waitForConnection().then(async (socket) => { await server.waitForMessage(socket); return socket; });
   await page.goto(url);
   const ws = await paired;
-  server.sendAuthOk(ws, { devices: [studio, build, desk, thisPC] });
+  server.sendAuthOk(ws, { devices: [studio, build, desk, thisPC, phone, thisApp] });
   sendLists(server, ws, ['studio', 'build', 'Old MacBook', 'desk', 'this-pc']);
   for (const id of opts.greet ?? []) server.sendMessage(ws, { type: 'device_greeting', deviceId: id, payload: { name: deviceNames[id], agents: [{ type: 'code', id: 'claude', models: ['claude-opus'] }] } });
   await expect(page.locator('.ksr')).toHaveCount(5, { timeout: 10_000 });
@@ -83,6 +89,14 @@ async function shot(page: Page, name: string, selector?: string) {
 }
 
 const row = (page: Page, title: string) => page.locator('.ksr', { hasText: title });
+
+/** As on iPhone and Mac: the hint sits just above the message box. */
+async function expectAboveTheMessageBox(page: Page, hint: Locator) {
+  const box = (await page.locator('.kcomposer-dock textarea').boundingBox())!;
+  const note = (await hint.boundingBox())!;
+  expect(note.y + note.height).toBeLessThanOrEqual(box.y);
+  expect(box.y - (note.y + note.height)).toBeLessThan(40);
+}
 const browserUrl = (server: MockRelayServer) => `/?relay=${encodeURIComponent(server.url)}&token=e2e-test`;
 
 test.describe('unified presence (mockup v2)', () => {
@@ -108,6 +122,17 @@ test.describe('unified presence (mockup v2)', () => {
       // The tag never moves the row: every row keeps the same height.
       const heights = await page.locator('.ksr').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
       expect(new Set(heights).size).toBe(1);
+      // A row's "compacting" spinner keeps its thin (1.5px) ring in the
+      // sidebar, thinner than the sidebar's other spinners (2px).
+      const [mini, regular] = await page.locator('.ksb').evaluate((sidebar) => ['kspinner ksr-mini', 'kspinner'].map((className) => {
+        const spinner = document.createElement('span');
+        spinner.className = className;
+        sidebar.append(spinner);
+        const width = parseFloat(getComputedStyle(spinner).borderTopWidth);
+        spinner.remove();
+        return width;
+      }));
+      expect(mini).toBeLessThan(regular);
       await shot(page, `web-1-rows-${scheme}`, '.ksb');
     });
   }
@@ -160,15 +185,18 @@ test.describe('unified presence (mockup v2)', () => {
     await page.setViewportSize({ width: 1100, height: 560 });
     await mockDesktop(page, server.url);
     const ws = await signIn(server, page, '/', { greet: ['studio'] });
-    // Truly offline: the banner (after the 2 s debounce), unchanged.
+    // Truly offline: the hint above the message box (after the 2 s debounce).
     await row(page, 'Windows polish').click();
-    await expect(page.getByText('Build Box is offline — messages will be sent when it reconnects')).toBeVisible({ timeout: 5_000 });
+    const offline = page.getByTestId('chat-offline-hint');
+    await expect(offline).toHaveText('Build Box is offline — messages will be sent when it reconnects', { timeout: 5_000 });
+    await expectAboveTheMessageBox(page, offline);
     await shot(page, 'web-3-chat-offline', 'main');
     // This PC while its service starts: starting, never offline.
     await row(page, 'Installer polish').click();
-    const hint = page.getByTestId('chat-starting-banner');
+    const hint = page.getByTestId('chat-starting-hint');
     await expect(hint).toHaveText('This PC is starting — messages will be sent when it\'s online');
     await expect(hint.locator('.kspinner')).toHaveCount(1);
+    await expectAboveTheMessageBox(page, hint);
     await page.waitForTimeout(2_200);
     await expect(page.getByText(/This PC is offline/)).toHaveCount(0);
     await shot(page, 'web-3-chat-starting', 'main');
@@ -202,10 +230,58 @@ test.describe('unified presence (mockup v2)', () => {
     await expect(status.locator('.k-pdot.is-unknown')).toHaveCount(1);
     await shot(page, 'web-4-session-info', '.ksi-sheet');
     await page.keyboard.press('Escape');
-    // Devices: rings and "Status unknown"; This PC "Starting…".
+    // Devices: rings and "Status unknown"; This PC "Starting…" (read out),
+    // its page Status "Starting…" and Last online "—".
     await page.goto('/devices');
     await expect(page.getByTestId('device-presence-detail')).toHaveText(['Build Box', 'Desk PC', 'Studio Mac', 'This PC'].map((n) => (n === 'This PC' ? 'Starting…' : 'Status unknown')));
+    await page.getByRole('button', { name: /This PC\s*Starting…/ }).click();
+    await expect(page.getByText('Last online').locator('xpath=following-sibling::*[1]')).toHaveText('—');
     await shot(page, 'web-4-devices', 'main');
+  });
+
+  // The wide window shows this composer only once connected (before that:
+  // the "Connecting to relay…" pane, or the connection error); presence is
+  // set back to "not known" here to show its before-auth_ok list.
+  test('④ wide new-session computer list with presence not known: one "Computers" group', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 620 });
+    await mockDesktop(page, server.url);
+    await signIn(server, page, '/', { greet: ['studio'] });
+    await page.evaluate(() => (window as unknown as { __krakiStore: { setState(s: object): void } }).__krakiStore.setState({ presenceKnown: false }));
+    await page.getByTestId('new-session-device').click();
+    await expect(page.getByText('Computers', { exact: true })).toBeVisible();
+    await expect(page.getByText('Offline', { exact: true })).toHaveCount(0);
+    await expect(page.locator('.ns-choice .k-pdot.is-unknown')).toHaveCount(3);
+    await expect(page.locator('.ns-choice .k-pdot.is-starting')).toHaveCount(1);
+    await expect(page.getByText(/No computer is online/)).toHaveCount(0);
+    await shot(page, 'web-4-new-session-wide', 'main');
+  });
+
+  test('④ after sign-in: Settings › Devices (phone and this app green, a computer amber until its greeting), This PC starting in the picker', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await mockDesktop(page, server.url);
+    await signIn(server, page, '/', { greet: ['studio'] });
+    await page.evaluate(() => (window as unknown as { __krakiOpen: Record<string, () => void> }).__krakiOpen.settings());
+    await page.getByRole('tab', { name: 'Devices' }).click();
+    const dot = (name: string) => page.locator('.kp-device', { hasText: name }).first().locator('.k-pdot');
+    await expect(dot('iPhone')).toHaveClass(/is-online/);
+    await expect(dot('Kraki on This PC')).toHaveClass(/is-online/);
+    await expect(dot('Studio Mac')).toHaveClass(/is-online/);
+    await expect(dot('Desk PC')).toHaveClass(/is-greeting/);
+    await expect(dot('Build Box')).toHaveClass(/is-offline/);
+    await shot(page, 'web-4-settings-devices', '.kp-window');
+    await page.keyboard.press('Escape');
+    // The picker: This PC "Starting…" with the computers you can use; chosen,
+    // the status says "This PC is starting…", not "No computer is online".
+    await page.getByTestId('new-session-device').click();
+    const starting = page.getByRole('option', { name: /This PC/ });
+    await expect(starting).toContainText('Starting…');
+    await expect(starting.locator('.k-pdot.is-starting')).toHaveCount(1);
+    await expect(page.getByText('Open Kraki on it to use it')).toHaveCount(1);
+    await shot(page, 'web-4-new-session-starting', 'main');
+    await starting.click();
+    await expect(page.getByRole('status').filter({ hasText: 'This PC is starting…' })).toBeVisible();
+    await expect(page.getByText(/No computer is online/)).toHaveCount(0);
+    await shot(page, 'web-4-new-session-status', 'main');
   });
 
   test('④ phone width, before auth_ok: the new-session sheet lists every computer with a ring', async ({ page }) => {
