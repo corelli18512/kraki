@@ -835,6 +835,7 @@ private struct MacPendingSessionView: View {
 
 private struct InspectorPane: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.startingComputerId) private var startingComputerId
     let selectedSessionId: String?
 
     var body: some View {
@@ -875,7 +876,7 @@ private struct InspectorPane: View {
                             sectionHeader(String(localized: "Device"))
                             LabeledRow(label: String(localized: "Name"),   value: device.name)
                             LabeledRow(label: String(localized: "Role"),   value: device.role.displayName)
-                            LabeledRow(label: String(localized: "Status"), value: device.online ? String(localized: "Online") : String(localized: "Offline"))
+                            LabeledRow(label: String(localized: "Status"), value: appState.devicePresence(device.id, startingComputerId: startingComputerId).statusLabel)
                         }
                     }
 
@@ -940,31 +941,6 @@ private struct LabeledRow: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-}
-
-/// Shown over the bottom of the sidebar while the window is not signed in
-/// (first sign-in or reconnect).
-struct MacConnectionNoticeRow: View {
-    static let height: CGFloat = 26
-    let notice: String
-
-    var body: some View {
-        HStack(spacing: 7) {
-            ProgressView().controlSize(.small).scaleEffect(0.75)
-            Text(notice)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.textSecondary)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .frame(height: Self.height)
-        .background(Color.surfaceSecondary.opacity(0.6))
-        // Same tint as before, but opaque: it sits over the rows.
-        .background(Color.surfacePrimary)
-        .transition(.opacity)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("connection-notice")
     }
 }
 

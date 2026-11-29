@@ -63,7 +63,7 @@ private struct SessionCardBody: View, Equatable {
 
     /// Unknown before this launch's first sign-in (hollow ring), not offline.
     private var devicePresence: DevicePresence {
-        .resolve(online: projection.deviceOnline, awaitingGreeting: isAwaitingGreeting)
+        projection.devicePresence(awaitingGreeting: isAwaitingGreeting)
     }
 
     /// Same name as the chat header, Mac and web ("New Session" when untitled).
@@ -106,14 +106,8 @@ private struct SessionCardBody: View, Equatable {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 .truncationMode(.tail)
 
-            if projection.deviceOnline == false {
-                Text("offline")
-                    .scaledFont(9, weight: .medium)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(.quaternary, in: Capsule())
-            }
+            // "offline" (the same tag on Mac and web); the title truncates first.
+            DevicePresenceTitleTag(presence: devicePresence)
 
             if projection.isPinned {
                 Image(systemName: "pin.fill")
@@ -160,7 +154,8 @@ private struct SessionCardBody: View, Equatable {
             if let previewText = projection.previewText {
                 Text(previewText)
                     .font(.footnote)
-                    .foregroundStyle(Color.sessionPreviewText)
+                    // Offline: dimmed with its wifi-off glyph (as Mac and web).
+                    .foregroundStyle(projection.status == .offline ? Color.textMuted : Color.sessionPreviewText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {

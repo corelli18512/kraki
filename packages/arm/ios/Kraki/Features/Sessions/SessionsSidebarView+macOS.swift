@@ -436,6 +436,7 @@ struct SessionsSidebarView: View {
         let preview = appState.sessionStore.sessionPreviews[session.id]
         let draft = appState.sessionStore.drafts[session.id]?.collapseWhitespace()
         let hasDraft = draft?.isEmpty == false
+        let presence = appState.devicePresence(session.deviceId, startingComputerId: startingComputerId)
         let status = SessionCardStatus.resolve(
             sessionState: {
                 if case .compacting = appState.messageStore.runtimeStatus(session.id) {
@@ -444,13 +445,17 @@ struct SessionsSidebarView: View {
                 return session.state
             }(),
             previewType: preview?.type,
-            deviceOnline: appState.hasCompletedInitialConnect
-                ? appState.deviceStore.devices[session.deviceId]?.online : nil,
-            hasDraft: hasDraft,
-            deviceStarting: session.deviceId == startingComputerId
+            deviceOnline: presence == .offline ? false : nil,
+            hasDraft: hasDraft
         )
+        // The title tag ("starting") and the ring ("Status unknown") are read too.
+        let presenceLabel: String? = switch presence {
+        case .starting: String(localized: "Starting")
+        case .unknown: String(localized: "Status unknown")
+        default: nil
+        }
         // Like the row: a draft replaces the last sent preview.
-        return [status.accessibilityLabel(isDraft: hasDraft), hasDraft ? draft : preview?.displayText()]
+        return [presenceLabel, status.accessibilityLabel(isDraft: hasDraft), hasDraft ? draft : preview?.displayText()]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
@@ -520,6 +525,12 @@ struct MacSidebarSessionRow: View {
             ?? appState.sessionStore.archivedPreview(session.id)
     }
 
+    /// The dot before the machine name and the tag next to the title (as
+    /// on iPhone and web).
+    private var devicePresence: DevicePresence {
+        projection.devicePresence(awaitingGreeting: appState.deviceStore.pendingGreetingIds.contains(session.deviceId))
+    }
+
     private var projection: SessionCardProjection {
         SessionCardProjection.make(
             session: session,
@@ -586,6 +597,10 @@ struct MacSidebarSessionRow: View {
                 .foregroundStyle(Color.textTitle)
                 .lineLimit(1)
 
+            // "offline" / "starting"; the title truncates first.
+            DevicePresenceTitleTag(presence: devicePresence)
+                .accessibilityIdentifier("mac.sessionRow.presenceTag")
+
             if projection.isPinned {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 8, weight: .bold))
@@ -612,7 +627,8 @@ struct MacSidebarSessionRow: View {
     private var metadataRow: some View {
         SessionCardMetadataRow(machineName: projection.machineName, model: projection.model,
                                effort: projection.effortLabel, sessionId: session.id,
-                               font: .system(size: 10), deviceColor: .textSecondary, modelColor: .textMuted)
+                               font: .system(size: 10), deviceColor: .textSecondary, modelColor: .textMuted,
+                               presence: devicePresence)
     }
 
     @ViewBuilder
@@ -620,18 +636,12 @@ struct MacSidebarSessionRow: View {
         HStack(spacing: 5) {
             MacSessionStatusGlyph(status: projection.status, hasDraft: projection.isDraft)
 
-            if projection.status == .starting {
-                // This Mac's service is going online (the menu bar says so too).
-                Text("starting")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.textMuted)
-                    .fixedSize()
-            }
-
             if let previewText = projection.previewText {
                 Text(previewText)
                     .font(.system(size: 11))
-                    .foregroundStyle(projection.isDraft ? macDraftAccent : Color.sessionPreviewText)
+                    // Offline: dimmed with its wifi-off glyph (as iPhone and web).
+                    .foregroundStyle(projection.isDraft ? macDraftAccent
+                                     : projection.status == .offline ? Color.textMuted : Color.sessionPreviewText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {
@@ -692,8 +702,6 @@ private struct MacSessionStatusGlyph: View {
                 Image(systemName: "wifi.slash")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.textMuted)
-            case .starting:
-                StartingStatusGlyph(color: Color.textMuted)
             case .agentMessage:
                 LucideIcon(.botMessageSquare,
                            size: SessionStatusGlyphMetrics.agentSize,

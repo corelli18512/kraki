@@ -12336,6 +12336,56 @@
           }
         }
       }
+    },
+    "Computers" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑"
+          }
+        }
+      }
+    },
+    "%@ is starting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在启动"
+          }
+        }
+      }
+    },
+    "This Mac is starting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 正在启动"
+          }
+        }
+      }
+    },
+    "%@ is starting — messages will be sent when it's online" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在启动 — 上线后将发送消息"
+          }
+        }
+      }
+    },
+    "This Mac is starting — messages will be sent when it's online" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 正在启动 — 上线后将发送消息"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -65,23 +65,28 @@ struct SessionListHeader: View {
 
     private var wordmark: some View {
         // While the relay link has been down for a moment the product name
-        // reads "Connecting…" (as the chat title; `connectingStatusText`); it
-        // returns to the name once connected.
+        // reads "Connecting…" with its spinner (as the chat title and the Mac
+        // and web notices; `connectingStatusText`); it returns to the name
+        // once connected.
         let reconnecting = appState.showsReconnecting
         let status = appState.connectingStatusText
-        return Text(reconnecting ? status : "KRAKI")
-            .font(.system(size: reconnecting ? 17 : Self.wordmarkSize,
-                          weight: reconnecting ? .semibold : .heavy,
-                          design: reconnecting ? .default : .monospaced))
-            .tracking(reconnecting ? 0 : Self.wordmarkSize * 2.5 / 22)
-            .foregroundColor(reconnecting ? Color.textSecondary : .krakiPrimary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.leading, 4)
-            .animation(.easeInOut(duration: 0.2), value: reconnecting)
-            .accessibilityAddTraits(.isHeader)
-            .onLongPressGesture(minimumDuration: 0.6) { onWordmarkLongPress?() }
-            .allowsHitTesting(onWordmarkLongPress != nil)
+        return HStack(spacing: 7) {
+            if reconnecting { PresenceSpinner(size: 14, color: Color.textSecondary) }
+            Text(reconnecting ? status : "KRAKI")
+                .font(.system(size: reconnecting ? 17 : Self.wordmarkSize,
+                              weight: reconnecting ? .semibold : .heavy,
+                              design: reconnecting ? .default : .monospaced))
+                .tracking(reconnecting ? 0 : Self.wordmarkSize * 2.5 / 22)
+                .foregroundColor(reconnecting ? Color.textSecondary : .krakiPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.leading, 4)
+        .animation(.easeInOut(duration: 0.2), value: reconnecting)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .onLongPressGesture(minimumDuration: 0.6) { onWordmarkLongPress?() }
+        .allowsHitTesting(onWordmarkLongPress != nil)
     }
 
     private func controlIcon(_ symbol: String, active: Bool = false) -> some View {
@@ -143,8 +148,9 @@ struct SessionListHeader: View {
             Section("Filter by Computer") {
                 menuItem(nil, String(localized: "All Computers"), detail: sessions(sessionCount(nil)), symbol: "square.stack")
                 ForEach(devices) { device in
-                    let count = sessions(sessionCount(device.id))
-                    menuItem(device.id, device.name, detail: device.online ? count : String(localized: "Offline · \(count)"),
+                    menuItem(device.id, device.name,
+                             detail: Self.filterDetail(sessions(sessionCount(device.id)),
+                                                       presence: appState.devicePresence(device.id)),
                              symbol: Self.symbol(for: device))
                 }
             }
@@ -166,6 +172,12 @@ struct SessionListHeader: View {
             Text(detail)
             Image(systemName: symbol)
         }
+    }
+
+    /// "Offline · 3 sessions" only for a computer known to be offline (not
+    /// before this launch's first sign-in, when presence is unknown).
+    static func filterDetail(_ count: String, presence: DevicePresence) -> String {
+        presence.isKnownOffline ? String(localized: "Offline · \(count)") : count
     }
 
     private func sessions(_ count: Int) -> String {

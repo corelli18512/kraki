@@ -7,6 +7,7 @@ import SwiftUI
 struct MacSessionInfoSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.startingComputerId) private var startingComputerId
     let session: SessionInfo
     /// Rename…: open with the title field focused for editing.
     let startsRenaming: Bool
@@ -317,9 +318,11 @@ struct MacSessionInfoSheet: View {
             sectionHeader("Device")
             infoRow("Name", device.name)
             infoRow(label: "Status") {
+                // "Unknown" with a ring before this launch's first sign-in.
+                let presence = appState.devicePresence(device.id, startingComputerId: startingComputerId)
                 HStack(spacing: 4) {
-                    Circle().fill(device.online ? Color.green : Color.gray).frame(width: 6, height: 6)
-                    Text(device.online ? String(localized: "Online") : String(localized: "Offline"))
+                    DevicePresenceDot(presence: presence).accessibilityHidden(true)
+                    Text(presence.statusLabel)
                 }
             }
             if let version { infoRow("Version", version) }

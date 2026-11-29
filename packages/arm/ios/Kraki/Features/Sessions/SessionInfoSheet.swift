@@ -265,11 +265,12 @@ struct SessionInfoSheet: View {
                 .buttonStyle(.plain)
 
                 infoRow(label: String(localized: "Status")) {
+                    // "Unknown" with a ring before this launch's first sign-in.
+                    let presence = appState.devicePresence(device.id)
                     HStack(spacing: 4) {
-                        Circle()
-                            .fill(device.online ? Color.green : Color.gray)
-                            .frame(width: 6, height: 6)
-                        Text(device.online ? String(localized: "Online") : String(localized: "Offline"))
+                        DevicePresenceDot(presence: presence)
+                            .accessibilityHidden(true)
+                        Text(presence.statusLabel)
                             .foregroundStyle(.primary)
                     }
                 }

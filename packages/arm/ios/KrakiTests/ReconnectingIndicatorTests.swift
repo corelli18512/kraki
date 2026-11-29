@@ -62,11 +62,11 @@ final class ReconnectingIndicatorTests: XCTestCase {
         XCTAssertNotEqual(unknown.status, .offline)
         // The card's dot: a hollow ring (unknown), not the solid gray of offline.
         XCTAssertEqual(DevicePresence.resolve(online: unknown.deviceOnline, awaitingGreeting: false), .unknown)
-        XCTAssertNil(SessionCardMetadataRow.dotColor(.unknown), "nil color draws the hollow ring")
+        XCTAssertNil(DevicePresenceDot.color(.unknown), "nil color draws the hollow ring")
         let known = SessionCardProjection.make(session: session, device: device, preview: nil, draft: nil,
                                                presenceKnown: true)
         XCTAssertEqual(DevicePresence.resolve(online: known.deviceOnline, awaitingGreeting: false), .offline)
-        XCTAssertNotNil(SessionCardMetadataRow.dotColor(.offline))
+        XCTAssertNotNil(DevicePresenceDot.color(.offline))
         XCTAssertEqual(DevicePresence.resolve(online: true, awaitingGreeting: false), .online)
         XCTAssertEqual(DevicePresence.resolve(online: true, awaitingGreeting: true), .awaitingGreeting)
         let store = SessionStore(persistenceEnabled: false)
@@ -95,5 +95,54 @@ final class ReconnectingIndicatorTests: XCTestCase {
         app.hasStoredCredentials = false
         app.hasCompletedInitialConnect = true
         XCTAssertEqual(app.connectingStatusText, "Connecting…")
+    }
+
+    /// Mockup v2: before this launch's first sign-in no screen calls a
+    /// computer offline. The filter menu shows only the count, the device
+    /// page "—" for Last online, the session info "Unknown"; a computer
+    /// missing from the list after sign-in is unknown too (as on web).
+    func testNoScreenCallsAComputerOfflineBeforeTheFirstSignIn() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kraki-unknown-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppState(testDatabase: try MessageDatabase(databaseURL: root.appendingPathComponent("m.sqlite")))
+        let box = DeviceSummary(id: "box", name: "Build Box", role: .tentacle, kind: .desktop, publicKey: nil,
+                                encryptionKey: nil, online: false, lastSeen: "2026-11-01T10:00:00Z", createdAt: nil)
+        app.deviceStore.setDevices([box])
+        app.hasCompletedInitialConnect = false
+        let unknown = app.devicePresence("box")
+        XCTAssertEqual(unknown, .unknown)
+        XCTAssertEqual(SessionListHeader.filterDetail("3 sessions", presence: unknown), "3 sessions")
+        XCTAssertEqual(DeviceDetailView.lastOnline(box, presenceKnown: false, formatted: "Nov 1"), "—")
+        XCTAssertEqual(unknown.statusLabel, "Unknown")
+        XCTAssertEqual(unknown.listDetail, "Status unknown")
+
+        app.hasCompletedInitialConnect = true
+        let offline = app.devicePresence("box")
+        XCTAssertEqual(offline, .offline)
+        XCTAssertEqual(SessionListHeader.filterDetail("3 sessions", presence: offline), "Offline · 3 sessions")
+        XCTAssertEqual(DeviceDetailView.lastOnline(box, presenceKnown: true, formatted: "Nov 1"), "Nov 1")
+        XCTAssertEqual(offline.statusLabel, "Offline")
+        XCTAssertNil(offline.listDetail)
+        XCTAssertEqual(app.devicePresence("gone"), .unknown, "missing from the list: unknown, not offline")
+    }
+
+    /// The card's title tag and dot follow one presence: "offline" only for a
+    /// computer known to be offline; amber while its greeting is pending.
+    func testCardPresenceTagAndDot() throws {
+        let session = SessionInfo(id: "s1", deviceId: "box", deviceName: "Build Box", agent: "pi", model: "m",
+                                  title: "Windows polish", state: .idle, mode: .auto, lastSeq: 1, readSeq: 1,
+                                  messageCount: 1, createdAt: Date(), pinned: false)
+        func device(online: Bool) -> DeviceSummary {
+            DeviceSummary(id: "box", name: "Build Box", role: .tentacle, kind: .desktop, publicKey: nil,
+                          encryptionKey: nil, online: online, lastSeen: nil, createdAt: nil)
+        }
+        let offline = SessionCardProjection.make(session: session, device: device(online: false), preview: nil, draft: nil)
+        XCTAssertEqual(offline.devicePresence(awaitingGreeting: false), .offline)
+        let unknown = SessionCardProjection.make(session: session, device: device(online: false), preview: nil, draft: nil,
+                                                 presenceKnown: false)
+        XCTAssertEqual(unknown.devicePresence(awaitingGreeting: false), .unknown)
+        let greeting = SessionCardProjection.make(session: session, device: device(online: true), preview: nil, draft: nil)
+        XCTAssertEqual(greeting.devicePresence(awaitingGreeting: true), .awaitingGreeting)
+        XCTAssertNil(DevicePresenceDot.color(.starting), "starting draws a spinner")
     }
 }

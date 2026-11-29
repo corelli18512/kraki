@@ -212,14 +212,19 @@ struct SessionDetailView: View {
 
     @ViewBuilder
     private func titleCapsule(_ title: String, opensInfo: Bool) -> some View {
-        let label = Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.primary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, 16)
-            .frame(height: ChatHeaderMetrics.buttonSize)
-            .contentShape(Capsule())
+        // "Connecting…" comes with its spinner, as in the list header.
+        let connecting = appState.showsReconnecting && title == appState.connectingStatusText
+        let label = HStack(spacing: 6) {
+            if connecting { PresenceSpinner(size: 12, color: Color.textSecondary) }
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: ChatHeaderMetrics.buttonSize)
+        .contentShape(Capsule())
         let button = Button { if opensInfo { showInfoSheet = true } } label: { label }
             .buttonStyle(.plain)
             .disabled(!opensInfo)

@@ -99,9 +99,7 @@ struct ChatPlaceholderView: View {
 
             if let device = appState.deviceStore.devices[session.deviceId] {
                 HStack(spacing: 5) {
-                    Circle()
-                        .fill(device.online ? Color(hex: 0x34D399) : Color.textMuted)
-                        .frame(width: 5, height: 5)
+                    DevicePresenceDot(presence: appState.devicePresence(device.id), size: 5)
                     Text(verbatim: device.name)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.textSecondary)

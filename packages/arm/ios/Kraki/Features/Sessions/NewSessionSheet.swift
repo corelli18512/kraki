@@ -350,16 +350,17 @@ struct NewSessionSheet: View {
                         goBack()
                     } label: {
                         HStack(spacing: 10) {
-                            Circle()
-                                .fill(device.online ? Color.green : Color.gray)
-                                .frame(width: 7, height: 7)
+                            // Before this launch's first sign-in: rings, no
+                            // "Last online" (presence is unknown, not offline).
+                            let presence = appState.devicePresence(device.id)
+                            DevicePresenceDot(presence: presence, size: 7)
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(spacing: 6) {
                                     Text(device.name)
-                                        .foregroundStyle(device.online ? Color.primary : Color.secondary)
+                                        .foregroundStyle(presence.isKnownOffline ? Color.secondary : Color.primary)
                                     if appState.deviceStore.availableUpdate(for: device.id) != nil { UpdateAvailableDot() }
                                 }
-                                if !device.online, let seen = DeviceDates.relative(device.lastSeen) {
+                                if presence.isKnownOffline, let seen = DeviceDates.relative(device.lastSeen) {
                                     Text("Last online \(seen)")
                                         .font(.caption)
                                         .foregroundStyle(.tertiary)

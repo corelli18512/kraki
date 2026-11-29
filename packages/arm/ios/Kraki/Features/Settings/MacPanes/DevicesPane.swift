@@ -34,12 +34,14 @@ struct DevicesPane: View {
                 } else {
                     ForEach(devices) { device in
                         DeviceRow(device: device,
+                                  presence: appState.devicePresence(device.id, startingComputerId: tentacleCLI.startingComputerId),
                                   version: appState.deviceStore.displayVersion(for: device.id),
                                   update: appState.deviceStore.availableUpdate(for: device.id),
                                   hasProgress: appState.deviceStore.updateProgress[device.id] != nil,
                                   isThisMac: device.id == tentacleCLI.configInfo?.deviceId,
-                                  canRemove: Self.canRemove(device, appDeviceId: appState.deviceId,
-                                                            thisMacDeviceId: tentacleCLI.configInfo?.deviceId),
+                                  canRemove: appState.hasCompletedInitialConnect
+                                      && Self.canRemove(device, appDeviceId: appState.deviceId,
+                                                        thisMacDeviceId: tentacleCLI.configInfo?.deviceId),
                                   onRemove: { removing = device },
                                   onRename: { nameDraft = device.name; renaming = device })
                     }
@@ -135,6 +137,9 @@ private struct DeviceRow: View {
     }
 
     let device: DeviceSummary
+    /// Before this launch's first sign-in: rings and "Status unknown" (this
+    /// Mac "Starting…" while its service comes online), no "Last online".
+    var presence: DevicePresence = .offline
     var version: String?
     var update: AvailableUpdate?
     var hasProgress = false
@@ -145,9 +150,7 @@ private struct DeviceRow: View {
     var body: some View {
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 10) {
-            Circle()
-                .fill(device.online ? Color(hex: 0x34D399) : Color.textMuted.opacity(0.5))
-                .frame(width: 8, height: 8)
+            DevicePresenceDot(presence: presence, size: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.name)
                     .font(.system(size: 13, weight: .medium))
@@ -160,13 +163,19 @@ private struct DeviceRow: View {
                     if let version, device.role == .tentacle {
                         Text(version).font(.system(size: 10.5))
                     }
-                    if !device.online, let seen = Self.lastOnline(device.lastSeen) {
+                    if presence.isKnownOffline, let seen = Self.lastOnline(device.lastSeen) {
                         Text("Last online \(seen)").font(.system(size: 10.5))
                     }
                 }
                 .foregroundStyle(Color.textMuted)
             }
             Spacer()
+            if let detail = presence.listDetail {
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.textMuted)
+                    .accessibilityIdentifier("prefs.devices.presence.\(device.id)")
+            }
             Button("Rename…", action: onRename)
                 .controlSize(.small)
                 .accessibilityIdentifier("prefs.devices.rename.\(device.id)")
