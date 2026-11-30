@@ -448,7 +448,7 @@ struct SessionsSidebarView: View {
             deviceOnline: presence == .offline ? false : nil,
             hasDraft: hasDraft
         )
-        // The title tag ("starting") and the ring ("Status unknown") are read too.
+        // The spinner dot ("Starting") and the ring ("Status unknown") are read too.
         let presenceLabel: String? = switch presence {
         case .starting: String(localized: "Starting")
         case .unknown: String(localized: "Status unknown")
@@ -597,7 +597,7 @@ struct MacSidebarSessionRow: View {
                 .foregroundStyle(Color.textTitle)
                 .lineLimit(1)
 
-            // "offline" / "starting"; the title truncates first.
+            // "offline"; the title truncates first.
             DevicePresenceTitleTag(presence: devicePresence)
                 .accessibilityIdentifier("mac.sessionRow.presenceTag")
 

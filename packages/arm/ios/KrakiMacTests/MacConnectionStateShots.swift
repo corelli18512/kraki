@@ -117,7 +117,7 @@ final class MacConnectionStateShots: XCTestCase {
     }
 
     /// ① Signed in: green, gray + "offline", ring (missing computer), amber,
-    /// and this Mac "starting" (title tag + spinner dot).
+    /// and this Mac "starting" (spinner dot, no title tag).
     func testShot1Rows() throws {
         let app = try makeApp(signedIn: true)
         try render(mainWindow(app), "mac-1-rows", size: NSSize(width: 820, height: 470))

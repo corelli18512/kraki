@@ -5,7 +5,7 @@ import SwiftUI
 /// Windows/Web:
 ///   online → green dot · offline → gray dot + "offline" tag ·
 ///   unknown → hollow ring · awaiting greeting → amber dot ·
-///   starting → small spinner + "starting" tag.
+///   starting → small spinner (no tag).
 enum DevicePresence: Equatable {
     /// No sign-in has completed in this launch (the cached device list carries
     /// no live presence), or the computer is missing from the device list.
@@ -136,16 +136,14 @@ struct DevicePresenceDot: View {
     }
 }
 
-/// The tag next to a session's title: "offline" (gray capsule) or "starting"
-/// (tinted capsule with a tiny spinner); nothing otherwise. It never gives up
-/// width: the title truncates first.
+/// The tag next to a session's title: "offline" (gray capsule); nothing
+/// otherwise. This Mac starting shows only its spinner dot (the owner found a
+/// "starting" tag on every row too much). It never gives up width: the title
+/// truncates first.
 struct DevicePresenceTitleTag: View {
     let presence: DevicePresence
     /// Follows Dynamic Type on iPhone (`scaledFont`).
     var fontSize: CGFloat = 9
-
-    static let startingTint = Color(light: PlatformColor(red: 0x1D / 255, green: 0x4E / 255, blue: 0xD8 / 255, alpha: 1),
-                                    dark: PlatformColor(red: 0x93 / 255, green: 0xC5 / 255, blue: 0xFD / 255, alpha: 1))
 
     var body: some View {
         switch presence {
@@ -158,20 +156,6 @@ struct DevicePresenceTitleTag: View {
                 .background(.quaternary, in: Capsule())
                 .fixedSize()
                 .layoutPriority(1)
-        case .starting:
-            HStack(spacing: 3) {
-                PresenceSpinner(size: 7, color: Self.startingTint)
-                Text("starting")
-                    .scaledFont(fontSize, weight: .medium)
-                    .foregroundStyle(Self.startingTint)
-            }
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(Self.startingTint.opacity(0.14), in: Capsule())
-            .fixedSize()
-            .layoutPriority(1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("Starting"))
         default:
             EmptyView()
         }

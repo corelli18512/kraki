@@ -195,23 +195,24 @@ describe('SessionRow unified presence (mockup v2: same dot, tag and spinner as i
     act(() => { useStore.getState().setDeviceGreeted('d'); });
     expect(container.querySelector('.ksr-metadata .ksr-devdot')).toHaveClass('is-online');
   });
-  it('this PC while its service starts: "starting" tag with a spinner, spinner dot, normal preview (also before auth_ok)', () => {
+  it('this PC while its service starts: no title tag, only the spinner dot; normal preview (also before auth_ok)', () => {
     useStore.setState({ devices: new Map([['d', { id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]]), thisPCStartingId: 'd' });
     useStore.getState().setSessionPreview('s', { text: 'Signed the installer.', type: 'agent', timestamp: session.createdAt! });
     const { container } = wideRow();
-    const tag = container.querySelector('.ksr-line1 .ksr-offline');
-    expect(tag).toHaveClass('is-starting');
-    expect(tag).toHaveTextContent('starting');
-    expect(tag?.querySelector('.kspinner')).not.toBeNull();
+    // The owner's call after using it: no "starting" tag next to the title.
+    expect(container.querySelector('.ksr-line1 .ksr-offline')).toBeNull();
+    expect(container.querySelector('.ksr-line1 .kspinner')).toBeNull();
     expect(container.querySelector('.ksr-metadata .ksr-devdot.is-starting .kspinner')).not.toBeNull();
+    // A screen reader still hears it.
+    expect(screen.getByRole('button', { name: /Sidebar test/ }).getAttribute('aria-label')).toContain('starting');
     expect(screen.getByLabelText('Last message from agent')).toBeInTheDocument();
     expect(container.querySelector('.ksr-line3')).not.toHaveClass('is-offline');
     // Signed in, the relay says it is offline: still starting (its own service).
     act(() => { useStore.getState().setDevices([{ id: 'd', role: 'tentacle', name: 'Local Mac', online: false }]); });
-    expect(container.querySelector('.ksr-line1 .ksr-offline')).toHaveClass('is-starting');
+    expect(container.querySelector('.ksr-line1 .ksr-offline')).toBeNull();
+    expect(container.querySelector('.ksr-metadata .ksr-devdot')).toHaveClass('is-starting');
     // Once it is online it is a normal row; when the start fails it is offline.
     act(() => { useStore.getState().setThisPCStartingId(null); });
-    expect(container.querySelector('.ksr-line1 .ksr-offline')).not.toHaveClass('is-starting');
     expect(container.querySelector('.ksr-line1 .ksr-offline')).toHaveTextContent('offline');
   });
   it('another computer never reads starting', () => {

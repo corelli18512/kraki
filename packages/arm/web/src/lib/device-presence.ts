@@ -7,7 +7,7 @@ import type { AppState } from '../types/store';
  * and Windows/Web (Swift `DevicePresence`):
  *   online → green dot · offline → gray dot + "offline" tag ·
  *   unknown → hollow ring · awaitingGreeting → amber dot ·
- *   starting → small spinner + "starting" tag (this PC, Kraki for Windows).
+ *   starting → small spinner, no tag (this PC, Kraki for Windows).
  */
 export type DevicePresence = 'unknown' | 'online' | 'awaitingGreeting' | 'offline' | 'starting';
 
