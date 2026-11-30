@@ -106,7 +106,7 @@ test.describe('unified presence (mockup v2)', () => {
   test.afterEach(async () => { await server.close(); });
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`① Windows wide rows: dot + tag in both layouts, amber, ring, This PC starting (${scheme})`, async ({ page }) => {
+    test(`① Windows wide rows: dot + tag in both layouts, amber, ring, This PC starting (spinner dot only) (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 1100, height: 560 });
       await mockDesktop(page, server.url);
@@ -117,7 +117,8 @@ test.describe('unified presence (mockup v2)', () => {
       await expect(row(page, 'Docs pass').locator('.ksr-devdot')).toHaveClass(/is-unknown/);
       await expect(row(page, 'Fix flaky tests').locator('.ksr-devdot')).toHaveClass(/is-greeting/);
       const starting = row(page, 'Installer polish');
-      await expect(starting.locator('.ksr-offline.is-starting')).toHaveText('starting');
+      // No "starting" tag next to the title: only the spinner dot.
+      await expect(starting.locator('.ksr-offline')).toHaveCount(0);
       await expect(starting.locator('.ksr-devdot.is-starting .kspinner')).toHaveCount(1);
       // The tag never moves the row: every row keeps the same height.
       const heights = await page.locator('.ksr').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));

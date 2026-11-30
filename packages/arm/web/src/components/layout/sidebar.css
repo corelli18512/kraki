@@ -182,10 +182,6 @@
 .ksr.is-wide .ksr-title { font-size: 13px; line-height: 17px; }
 .ksr.is-narrow .ksr-title { font-size: 18px; line-height: 22px; }
 .ksr-offline { flex-shrink: 0; padding: 0 5px; border-radius: 6px; background: var(--s-fill); color: var(--s-text-2); font-size: 9px; font-weight: 500; line-height: 13px; }
-/* This PC's service going online: a tinted "starting" tag with a tiny spinner. */
-.ksr-offline.is-starting { display: inline-flex; align-items: center; gap: 3px; background: color-mix(in srgb, #1d4ed8 14%, transparent); color: #1d4ed8; }
-.dark .ksr-offline.is-starting { background: color-mix(in srgb, #93c5fd 18%, transparent); color: #93c5fd; }
-.ksr-offline.is-starting .kspinner { width: 7px; height: 7px; border-width: 1.5px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .ksr-pin { width: 10px; height: 10px; flex-shrink: 0; color: var(--s-brand); fill: currentColor; }
 .ksr-spacer { flex: 1; }
 .ksr-unread { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: #ef4444; }

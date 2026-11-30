@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 import Observation
+import SwiftUI
 @testable import Kraki_Dev
 
 /// "Is this Mac online" — the one status the menu bar, the menus and Settings
@@ -123,8 +124,8 @@ final class MacPresenceTests: XCTestCase {
         XCTAssertEqual(cli.startingComputerId, "dev_this_mac")
     }
 
-    /// The unified row (mockup v2): "starting" sits next to the title with a
-    /// spinner before the machine name; the preview line stays as it is.
+    /// The unified row: a spinner before the machine name (no title tag);
+    /// the preview line stays as it is.
     func testThisMacsOfflineSessionsReadStartingAndOthersStayOffline() {
         let session = SessionInfo(id: "s1", deviceId: "mac", deviceName: "Macbook", agent: "pi", model: "m",
                                   title: "Release train", state: .idle, mode: .auto, lastSeq: 1, readSeq: 1,
@@ -152,6 +153,19 @@ final class MacPresenceTests: XCTestCase {
         XCTAssertEqual(SessionCardProjection.make(session: session, device: device(online: false), preview: preview,
                                                   draft: nil, presenceKnown: false)
             .devicePresence(awaitingGreeting: false), .unknown)
+    }
+
+    /// The owner's call after using 0.2.94: a "starting" tag on every row of
+    /// this Mac is too much. Only the dot before the machine name spins; the
+    /// title keeps nothing next to it. "offline" stays.
+    func testAStartingRowHasNoTitleTagOnlyTheSpinnerDot() {
+        func width(_ presence: DevicePresence) -> CGFloat {
+            NSHostingView(rootView: DevicePresenceTitleTag(presence: presence)).fittingSize.width
+        }
+        XCTAssertGreaterThan(width(.offline), 0, "offline keeps its tag")
+        XCTAssertEqual(width(.starting), 0, "no starting tag")
+        XCTAssertGreaterThan(NSHostingView(rootView: DevicePresenceDot(presence: .starting, size: 7)).fittingSize.width, 0,
+                             "the spinner dot stays")
     }
 
     /// The composer: "Macbook is starting — …" with a spinner while this Mac

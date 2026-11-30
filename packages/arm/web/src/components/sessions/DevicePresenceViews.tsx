@@ -18,11 +18,11 @@ export function DevicePresenceDot({ presence, className = 'ksr-devdot', decorati
   return <span className={`${className} ${PRESENCE_CLASS[presence]}`} aria-hidden />;
 }
 
-/** The tag next to a session's title: "offline" or "starting" (with a tiny
- *  spinner); nothing otherwise. It never shrinks: the title truncates. */
+/** The tag next to a session's title: "offline"; nothing otherwise (this PC
+ *  starting shows only its spinner dot, as on Mac). It never shrinks: the
+ *  title truncates. */
 export function DevicePresenceTag({ presence }: { presence: DevicePresence }) {
   const { t } = useTranslation('sessions');
   if (presence === 'offline') return <span className="ksr-offline">{t('row.offline')}</span>;
-  if (presence === 'starting') return <span className="ksr-offline is-starting"><span className="kspinner" aria-hidden />{t('row.starting')}</span>;
   return null;
 }
