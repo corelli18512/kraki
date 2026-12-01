@@ -39,9 +39,9 @@ describe('edge renews cached device answers on its status poll', () => {
   let asked: StatusDevice[][];
   /** Behave like the released account service (0.22.1): no `renew`, no `results`. */
   let oldMain: boolean;
-  /** Hold the response of the next request to this path until released. */
-  let holdPath: string | undefined;
-  let held: Array<() => void>;
+  /** Hold the response of the next request to each of these paths until released. */
+  let holdPaths: Set<string>;
+  let held: Array<{ path: string; release: () => void }>;
   let revoked: EdgeRevocation[];
   let logs: CapturingLogger;
 
@@ -53,7 +53,7 @@ describe('edge renews cached device answers on its status poll', () => {
     account.upsertDevice('phone', 'u1', 'iPhone', 'app', 'ios', pub, 'enc-1');
     local = new LocalAuthBackend({ storage: account, authProviders: new Map() });
     const deviceStatuses = local.deviceStatuses.bind(local);
-    calls = []; asked = []; oldMain = false; holdPath = undefined; held = []; revoked = [];
+    calls = []; asked = []; oldMain = false; holdPaths = new Set(); held = []; revoked = [];
     vi.spyOn(local, 'deviceStatuses').mockImplementation((devices, headRegion) => {
       asked.push(devices.map((d) => ({ ...d })));
       if (!oldMain) return deviceStatuses(devices, headRegion);
@@ -63,11 +63,11 @@ describe('edge renews cached device answers on its status poll', () => {
     const api = new AccountApi({ authBackend: local, serviceKey: SERVICE_KEY });
     server = createServer(async (req, res) => {
       calls.push(req.url ?? '');
-      if (holdPath !== undefined && req.url === holdPath) {
+      const path = req.url ?? '';
+      if (holdPaths.delete(path)) {
         // The answer is computed now; only its delivery waits.
-        holdPath = undefined;
         const end = res.end.bind(res) as (...args: unknown[]) => void;
-        res.end = ((...args: unknown[]) => { held.push(() => end(...args)); return res; }) as typeof res.end;
+        res.end = ((...args: unknown[]) => { held.push({ path, release: () => end(...args) }); return res; }) as typeof res.end;
       }
       if (!(await api.handleRequest(req, res))) { res.writeHead(404); res.end('Not found'); }
     });
@@ -82,7 +82,7 @@ describe('edge renews cached device answers on its status poll', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     remote.stopLocalChallenge();
-    for (const release of held.splice(0)) release();
+    for (const { release } of held.splice(0)) release();
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
     account.close();
@@ -106,6 +106,10 @@ describe('edge renews cached device answers on its status poll', () => {
 
   const authCalls = () => calls.filter((c) => c.startsWith('/api/auth'));
   const lastAsked = (id = 'phone') => asked.at(-1)?.find((d) => d.id === id);
+  const releaseHeld = (path: string) => {
+    const i = held.findIndex((h) => h.path === path);
+    held.splice(i, 1)[0].release();
+  };
   const until = async (pred: () => boolean) => {
     for (let i = 0; i < 300 && !pred(); i++) await new Promise((r) => setTimeout(r, 5));
     expect(pred()).toBe(true);
@@ -237,12 +241,12 @@ describe('edge renews cached device answers on its status poll', () => {
       const t0 = clock;
       await signIn();
       clock = t0 + 23 * HOUR;
-      holdPath = '/api/devices/status';
+      holdPaths.add('/api/devices/status');
       const poll = remote.pollDeviceStatus();
       await until(() => held.length === 1);
       expect(lastAsked()?.renew).toBe(true);
       clock += 1_000;
-      return { t0, release: async () => { held.shift()!(); await poll; } };
+      return { t0, release: async () => { releaseHeld('/api/devices/status'); await poll; } };
     }
 
     it('a removal on this edge', async () => {
@@ -314,18 +318,27 @@ describe('edge renews cached device answers on its status poll', () => {
     const t0 = clock;
     await signIn();
     clock = t0 + 23 * HOUR;
+    // The renewal is answered (old encryption key), then the sign-in with a
+    // new key is sent and answered; the renewal lands first.
+    holdPaths.add('/api/devices/status');
+    const poll = remote.pollDeviceStatus();
+    await until(() => held.length === 1);
+    expect(lastAsked()?.renew).toBe(true);
+    clock += 1_000;
     const challenge = await remote.startChallenge('phone', 'enc-2');
     if (!challenge.ok) throw new Error('challenge failed');
-    holdPath = '/api/auth/verify';
+    holdPaths.add('/api/auth/verify');
     const verify = remote.verifyChallenge('phone', challenge.nonce, signChallenge(challenge.nonce, keys.privateKey), 'enc-2');
-    await until(() => held.length === 1);
-    await remote.pollDeviceStatus();
-    expect(lastAsked()?.renew).toBe(true);
+    await until(() => held.length === 2);
+    releaseHeld('/api/devices/status');
+    await poll;
     expect(cache.lookup('phone')?.verifiedAt, 'renewed meanwhile').toBe(t0 + 23 * HOUR);
-    held.shift()!();
+    expect(cache.lookup('phone')?.encryptionKey).toBe('enc-1');
+    releaseHeld('/api/auth/verify');
     const result = await verify;
-    expect(result.ok).toBe(true);
+    expect(result.ok, 'not failed as "device changed during sign-in"').toBe(true);
     expect(cache.lookup('phone')?.encryptionKey, 'the sign-in answer is stored').toBe('enc-2');
+    expect(cache.lookup('phone')?.verifiedAt).toBe(t0 + 23 * HOUR + 1_000);
   });
 
   it('stores only an answer about exactly the device, account and key it asked for', async () => {
