@@ -220,12 +220,18 @@ final class FakeHTTP: URLProtocol, @unchecked Sendable {
 
         // A 400 deletes the spooled batch. The collector now drops names it does
         // not know instead of rejecting, so a 400 means a real format violation.
-        client.setForeground(true)
+        // Its own client: `client` uploaded seconds ago, so a small batch there
+        // now waits a minute (steady-state cadence, below).
+        let rejectedRecorder = DiagRecorder()
+        let rejected = DiagClient(recorder: rejectedRecorder, root: root.appendingPathComponent("rejected"), defaults: defaults, sessionConfiguration: config)
+        defer { rejected.testStop() }
+        rejected.configure(relay: "wss://diag.invalid", device: "rejected-device") { _ in "test-only-signature" }
+        rejected.testTick(); wait(rejected)
         FakeHTTP.lock.lock(); FakeHTTP.postStatus = 400; let postsBefore = FakeHTTP.posts.count; FakeHTTP.lock.unlock()
-        for n in 0..<20 { recorder.record(.input, [.clientId: .id("rejected-\(n)"), .textLength: .int(n)]) }
-        client.testTick(); wait(client)
+        for n in 0..<20 { rejectedRecorder.record(.input, [.clientId: .id("rejected-\(n)"), .textLength: .int(n)]) }
+        rejected.testTick(); wait(rejected)
         FakeHTTP.lock.lock(); let postsAfter = FakeHTTP.posts.count; FakeHTTP.postStatus = 204; FakeHTTP.lock.unlock()
-        check(postsAfter > postsBefore && client.testSnapshot().count == 0, "400 deletes the batch")
+        check(postsAfter > postsBefore && rejected.testSnapshot().count == 0, "400 deletes the batch")
 
         let retryRecorder = DiagRecorder()
         let retryConfig = DiagClient(recorder: retryRecorder, root: root.appendingPathComponent("config-retry"), defaults: defaults, sessionConfiguration: config)
@@ -238,6 +244,85 @@ final class FakeHTTP: URLProtocol, @unchecked Sendable {
         FakeHTTP.lock.lock(); FakeHTTP.configStatus = 200; FakeHTTP.lock.unlock()
         retryConfig.testTick(); wait(retryConfig)
         check(retryConfig.testSnapshot().remote, "config retry can recover")
+
+        // Upload budget: the collector stores at most 2048 files per device per
+        // UTC day and answers 429 to every later upload. Failures are collected
+        // so a run against an older client reports all of them.
+        var budgetFailures: [String] = []
+        func expect(_ condition: Bool, _ message: String) { if !condition { budgetFailures.append(message) } }
+        func posted() -> [Data] { FakeHTTP.lock.lock(); defer { FakeHTTP.lock.unlock() }; return FakeHTTP.posts }
+        func eventCount(_ gzip: Data) throws -> Int {
+            ((try JSONSerialization.jsonObject(with: decodeGzip(gzip)) as? [String: Any])?["events"] as? [Any])?.count ?? 0
+        }
+        func budgetClient(_ name: String, _ recorder: DiagRecorder, _ store: UserDefaults) -> DiagClient {
+            let budget = DiagClient(recorder: recorder, root: root.appendingPathComponent(name), defaults: store, sessionConfiguration: config)
+            budget.configure(relay: "wss://diag.invalid", device: "\(name)-device") { _ in "test-only-signature" }
+            budget.testTick(); wait(budget) // config
+            return budget
+        }
+        func input(_ recorder: DiagRecorder, _ n: Int) {
+            recorder.record(.input, [.clientId: .id(UUID().uuidString), .textLength: .int(n)])
+        }
+        let budgetSuite = "kraki.diag.test.budget.\(UUID())"
+        let budgetDefaults = UserDefaults(suiteName: budgetSuite)!
+        defer { budgetDefaults.removePersistentDomain(forName: budgetSuite) }
+
+        // Steady state: a trickle of events (one 5 s tick each) is about one
+        // upload a minute, merged, instead of one upload per tick.
+        let steadyRecorder = DiagRecorder()
+        let steady = budgetClient("steady", steadyRecorder, budgetDefaults)
+        defer { steady.testStop() }
+        let steadyBefore = posted().count
+        input(steadyRecorder, 1); steady.testTick(); wait(steady)
+        expect(posted().count == steadyBefore + 1, "steady: the first batch goes out at once")
+        for n in 2...4 { input(steadyRecorder, n); steady.testTick(); wait(steady) }
+        expect(posted().count == steadyBefore + 1,
+               "steady: 3 more ticks with one event each upload nothing for a minute (got \(posted().count - steadyBefore - 1) more uploads)")
+        expect(steady.testSnapshot().count == 1, "steady: the held events are one merged batch")
+        expect(steady.testSnapshot().uploadDelay > 50, "steady: the held batch is due a minute after the last upload")
+
+        // Catch-up: a backlog of one-event files (one per flush) goes out as a
+        // few full batches of at most 16 KB, not one request per 64 files.
+        let backlogRecorder = DiagRecorder(capacity: 4096, perSecond: Int.max)
+        let backlog = budgetClient("backlog", backlogRecorder, budgetDefaults)
+        defer { backlog.testStop() }
+        let backlogEvents = 1200
+        for n in 0..<backlogEvents { input(backlogRecorder, n); backlog.flushNow(); _ = backlog.testSnapshot() } // no contention drops
+        expect(backlog.testSnapshot().count == backlogEvents, "backlog: one file per flush")
+        let backlogBefore = posted().count
+        for _ in 0..<60 { backlog.testTick(); wait(backlog) }
+        let backlogPosts = Array(posted()[backlogBefore...])
+        let backlogSent = try backlogPosts.map(eventCount)
+        expect(backlogPosts.count <= 4, "backlog: \(backlogEvents) one-event files upload in at most 4 requests (got \(backlogPosts.count): \(backlogSent))")
+        expect(backlogPosts.allSatisfy { $0.count <= 16 * 1024 }, "backlog: every request is at most 16 KB")
+        expect(backlogSent.allSatisfy { $0 >= 200 }, "backlog: every catch-up request is a full batch (events: \(backlogSent))")
+        let backlogFiles = (FileManager.default.enumerator(at: root.appendingPathComponent("backlog"), includingPropertiesForKeys: nil)?
+            .allObjects as? [URL] ?? []).filter { $0.pathExtension == "gz" }
+        let backlogHeld = try backlogFiles.map { try eventCount(Data(contentsOf: $0)) }.reduce(0, +)
+        expect(backlogSent.reduce(0, +) + backlogHeld == backlogEvents,
+               "backlog: every event is sent or still held (sent \(backlogSent.reduce(0, +)), held \(backlogHeld))")
+
+        // Client-side daily guard below the collector's 2048 files: no 429 storm.
+        let guardSuite = "kraki.diag.test.guard.\(UUID())"
+        let guardDefaults = UserDefaults(suiteName: guardSuite)!
+        defer { guardDefaults.removePersistentDomain(forName: guardSuite) }
+        guardDefaults.set(String(ISO8601DateFormatter().string(from: Date()).prefix(10)), forKey: "kraki.diag.day")
+        guardDefaults.set(1024, forKey: "kraki.diag.files")
+        let guardRecorder = DiagRecorder()
+        let guarded = budgetClient("guard", guardRecorder, guardDefaults)
+        defer { guarded.testStop() }
+        let guardBefore = posted().count
+        input(guardRecorder, 1); guarded.testTick(); wait(guarded)
+        expect(posted().count == guardBefore && guarded.testSnapshot().count == 1,
+               "guard: 1024 uploads today -> no more uploads until the next UTC day; the batch stays queued")
+        guardDefaults.set("2000-01-01", forKey: "kraki.diag.day") // as if the day rolled over
+        guarded.configure(relay: "wss://diag.invalid", device: "guard-device") { _ in "test-only-signature" }
+        guarded.testTick(); wait(guarded) // config
+        guarded.testTick(); wait(guarded)
+        expect(posted().count == guardBefore + 1 && guarded.testSnapshot().count == 0, "guard: a new UTC day uploads the queued batch")
+        print("backlog: \(backlogEvents) one-event files -> \(backlogPosts.count) requests of \(backlogSent) events (\(backlogPosts.map(\.count)) bytes), \(backlogHeld) held")
+        check(budgetFailures.isEmpty, "upload budget:\n" + budgetFailures.joined(separator: "\n"))
+        print("PASS: upload budget (steady state ~1/min, full catch-up batches, daily upload guard)")
 
         // Optional real local HTTP receiver: uses ephemeral RSA keys, never Keychain.
         if let relay = ProcessInfo.processInfo.environment["KRAKI_DIAG_E2E_RELAY"],
