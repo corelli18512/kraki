@@ -48,8 +48,22 @@ export function browserCanKeepKeys(): boolean {
   return window.isSecureContext !== false && !!globalThis.crypto?.subtle && typeof indexedDB !== 'undefined';
 }
 
+/** One-way fingerprint (SHA-256, hex) of the built-in Kraki's GitHub token,
+ *  recorded with the stored device; undefined without WebCrypto. */
+export async function desktopTokenFingerprint(token: string): Promise<string | undefined> {
+  try {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return undefined;
+  }
+}
+
 /** Send the initial auth message; the keys must be ready (`ensureDeviceKeys`).
- *  Returns true if a pairing token was consumed. */
+ *  `desktopChallenge`: Kraki for Windows signs in with its stored device
+ *  although the built-in Kraki's token is there (the token is the fallback).
+ *  `desktopToken`: the token the caller read (and fingerprinted); read here
+ *  when omitted. Returns true if a pairing token was consumed. */
 export async function sendAuth(
   send: (msg: Record<string, unknown>) => void,
   keyStore: AppKeyStore,
@@ -57,12 +71,15 @@ export async function sendAuth(
   storedDeviceId: string | undefined,
   githubCode: string | undefined,
   githubOAuthExtras?: { codeVerifier?: string; redirectUri?: string },
+  desktopChallenge = false,
+  desktopTokenRead?: string,
 ): Promise<boolean> {
   const desktopBridge = window.krakiDesktop;
   const deviceName = desktopBridge?.deviceName ?? browserDeviceName(navigator.userAgent);
   // The desktop app signs in with the token of the Kraki built into it (as
-  // Kraki for Mac does with its tentacle's), keeping its device id.
-  const desktopToken = desktopCredentials()?.token;
+  // Kraki for Mac does with its tentacle's), keeping its device id; with its
+  // stored device instead while that token is the one it last signed in with.
+  const desktopToken = desktopChallenge && storedDeviceId ? undefined : desktopTokenRead ?? desktopCredentials()?.token;
 
   const publicKey = await keyStore.getSigningPublicKey();
   const encryptionKey = await keyStore.getPublicKey();
@@ -118,16 +135,20 @@ export function isHeadAuthNonce(nonce: unknown): nonce is string {
   return typeof nonce === 'string' && /^[0-9a-f]{64}$/.test(nonce);
 }
 
-/** Sign and respond to an auth challenge from the head. */
+/** Sign and respond to an auth challenge from the head. `onNotSigned`:
+ *  Kraki for Windows' stored-device sign-in, which falls back to the
+ *  built-in Kraki's token instead of failing. */
 export async function handleAuthChallenge(
   nonce: string,
   keyStore: AppKeyStore,
   storedDeviceId: string | undefined,
   send: (msg: Record<string, unknown>) => void,
+  onNotSigned?: () => void,
 ): Promise<void> {
   if (!isHeadAuthNonce(nonce)) {
     // No reply: the Head's auth deadline closes the socket and we reconnect.
     logger.warn('Refusing to sign an auth challenge that is not a Head nonce');
+    onNotSigned?.();
     return;
   }
   if (!keyStore.isReady()) {
@@ -143,6 +164,7 @@ export async function handleAuthChallenge(
     });
   } catch (err) {
     logger.error('Challenge signing failed:', err);
+    if (onNotSigned) { onNotSigned(); return; }
     // Can't sign — need to re-pair
     getStore().setStatus('error');
   }

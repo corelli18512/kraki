@@ -780,3 +780,117 @@ final class MacAuthRecoveryTests: XCTestCase {
         XCTAssertEqual(app.wsClient?.recoveryReasons ?? ["?"], [])
     }
 }
+
+// MARK: Reconnects after a token sign-in (wake from sleep, network change)
+
+extension MacAuthRecoveryTests {
+    /// A process that signed in with the token (first launch with this
+    /// version, or after a newer local Kraki sign-in) and registered the
+    /// stored identity with it. Returns the key the relay registered.
+    @discardableResult
+    private func signInWithTheTokenRegisteringStoredKeys() async throws -> String? {
+        try useTestStoredKeys(create: false)
+        relay.challengeMode = .verify
+        app = try makeReturningMac(registered: .some(nil))
+        let signedIn = await app.attemptCLILogin()
+        XCTAssertTrue(signedIn)
+        try await waitUntil(10, "signed in") { app.connectionStatus == .connected }
+        XCTAssertEqual(relay.methods, ["github_token"])
+        XCTAssertEqual(app.authManager?.registeredCLISignIn, cliSignIn)
+        return relay.registeredKeys["dev_mac"]
+    }
+
+    /// The link drops and the socket reconnects by itself.
+    private func dropLinkAndReconnect(expectingAttempts attempts: Int) async throws {
+        app.wsClient?.recover(reason: "test_link_drop")
+        try await waitUntil(10, "signed in again") {
+            relay.methods.count == attempts && app.connectionStatus == .connected
+        }
+    }
+
+    /// 2026-12-01: Kraki for Mac reconnected with `github_token` (1.6 s; 12.9 s
+    /// on its first launch) because this process had signed in with the
+    /// token. Once that sign-in registered the stored identity, a reconnect
+    /// signs in with the stored device's challenge, as the next launch would.
+    func testReconnectAfterATokenSignInThatRegisteredStoredKeysUsesTheChallenge() async throws {
+        let storedKey = try await signInWithTheTokenRegisteringStoredKeys()
+        XCTAssertTrue(KeychainManager().usingStoredIdentity)
+        try await dropLinkAndReconnect(expectingAttempts: 2)
+        XCTAssertEqual(relay.methods, ["github_token", "challenge"])
+        XCTAssertEqual(relay.verifiedChallenges, 1)
+        XCTAssertEqual(relay.sentKeys, [storedKey, storedKey], "auth and E2E keys unchanged in this process")
+        XCTAssertEqual(app.deviceId, "dev_mac")
+        XCTAssertEqual(app.authManager?.cliGitHubToken, "tok-ok", "the token stays loaded for recovery")
+        XCTAssertEqual(app.authManager?.registeredCLISignIn, cliSignIn)
+
+        try await dropLinkAndReconnect(expectingAttempts: 3)
+        XCTAssertEqual(relay.methods, ["github_token", "challenge", "challenge"])
+    }
+
+    /// Process-local keys (the identity cannot be stored): the relay knows
+    /// only this process's keys through the token, so reconnects use it.
+    func testReconnectWithProcessLocalKeysUsesTheToken() async throws {
+        try useTestStoredKeys(create: false)
+        KeychainManager.debugIdentityItemWriteFails = true
+        relay.challengeMode = .verify
+        app = try makeReturningMac(registered: .some(nil))
+        _ = await app.attemptCLILogin()
+        try await waitUntil(10, "signed in") { app.connectionStatus == .connected }
+        XCTAssertTrue(KeychainManager().usingEphemeralKeys)
+        try await dropLinkAndReconnect(expectingAttempts: 2)
+        XCTAssertEqual(relay.methods, ["github_token", "github_token"])
+        XCTAssertNil(app.authManager?.registeredCLISignIn)
+    }
+
+    /// `kraki connect` saved a newer sign-in (maybe another account) while
+    /// the app runs: the reconnect does not switch to the challenge.
+    func testReconnectAfterANewerLocalKrakiSignInUsesTheToken() async throws {
+        try await signInWithTheTokenRegisteringStoredKeys()
+        let switched = cliSignIn.addingTimeInterval(3600)
+        AuthManager.debugCLISignInDate = { switched }
+        try await dropLinkAndReconnect(expectingAttempts: 2)
+        XCTAssertEqual(relay.methods, ["github_token", "github_token"])
+        XCTAssertNil(app.authManager?.registeredCLISignIn, "the cached token is not tied to the new sign-in")
+        try await dropLinkAndReconnect(expectingAttempts: 3)
+        XCTAssertEqual(relay.methods, ["github_token", "github_token", "github_token"])
+    }
+
+    /// The reconnect's challenge is refused (the device's key changed on the
+    /// relay): the token signs in again quietly, same device id, data kept,
+    /// and this process stays on the token.
+    func testRefusedReconnectChallengeFallsBackToTheTokenQuietly() async throws {
+        let storedKey = try await signInWithTheTokenRegisteringStoredKeys()
+        app.sessionStore.setDraft("s1", "half a thought")
+        relay.registeredKeys["dev_mac"] = try CryptoManager().exportPublicKeySPKI(
+            KeychainManager.makeProcessLocalKeyPair().publicKey)
+        app.wsClient?.recover(reason: "test_link_drop")
+        var sawError = false
+        try await waitUntil(10, "signed in again") {
+            sawError = sawError || app.lastError != nil || app.connectionStatus == .awaitingLogin
+            return relay.methods.count == 3 && app.connectionStatus == .connected
+        }
+        XCTAssertEqual(relay.methods, ["github_token", "challenge", "github_token"])
+        XCTAssertFalse(sawError, "no error, never signed out")
+        XCTAssertEqual(app.deviceId, "dev_mac", "the device was not reset")
+        XCTAssertEqual(app.sessionStore.drafts["s1"], "half a thought", "local data kept")
+        XCTAssertEqual(relay.sentKeys.last ?? nil, storedKey, "the token registers the stored keys again")
+        XCTAssertEqual(app.authManager?.registeredCLISignIn, cliSignIn, "the next launch can use the challenge")
+
+        try await dropLinkAndReconnect(expectingAttempts: 4)
+        XCTAssertEqual(relay.methods, ["github_token", "challenge", "github_token", "github_token"])
+    }
+
+    /// Sign Out after a token sign-in that registered the stored identity:
+    /// signing in again (a new `kraki connect`) uses the token.
+    func testSignInAfterSignOutUsesTheTokenNotTheChallenge() async throws {
+        try await signInWithTheTokenRegisteringStoredKeys()
+        app.logout()
+        XCTAssertFalse(app.hasStoredCredentials)
+        let later = Date().addingTimeInterval(60)
+        AuthManager.debugCLISignInDate = { later }
+        let again = await app.attemptCLILogin()
+        XCTAssertTrue(again)
+        try await waitUntil(10, "signed in again") { app.connectionStatus == .connected }
+        XCTAssertEqual(relay.methods, ["github_token", "github_token"])
+    }
+}
