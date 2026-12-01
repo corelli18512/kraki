@@ -58,6 +58,19 @@ function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
+/** WebCrypto's digest settles on Node's thread pool, outside the fake clock:
+ *  a loaded CI runner took longer than `settle` waits. The tests hash at once
+ *  (same SHA-256); `onDigest` runs first, as the real hash would be pending. */
+let onDigest: (() => void) | null = null;
+let digestSpy: { mockRestore: () => void } | null = null;
+function hashAtOnce() {
+  digestSpy = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(async (_algorithm, data) => {
+    onDigest?.();
+    const bytes = createHash('sha256').update(new Uint8Array(data as ArrayBuffer)).digest();
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  });
+}
+
 function installRelay() {
   globalThis.WebSocket = class extends OriginalWebSocket {
     constructor(url: string) {
@@ -142,9 +155,12 @@ describe('Kraki for Windows signs in with its stored device', () => {
     keys.signError = null;
     keys.deleted = 0;
     db.cleared = 0;
+    onDigest = null;
+    hashAtOnce();
     installRelay();
   });
   afterEach(() => {
+    digestSpy?.mockRestore();
     vi.useRealTimers();
     globalThis.WebSocket = OriginalWebSocket;
     delete (window as unknown as { krakiDesktop?: unknown }).krakiDesktop;
@@ -170,21 +186,13 @@ describe('Kraki for Windows signs in with its stored device', () => {
     installDesktop(token);
     accepted = new Set(['gho_current', 'gho_other']);
     // The built-in Kraki saves another sign-in while this one is hashing.
-    const digest = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
-    const spy = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation((algorithm, data) => {
-      token.current = 'gho_other';
-      return digest(algorithm, data);
-    });
-    try {
-      const { client } = await boot();
-      client.connect();
-      await settle();
-      expect(authAttempts()).toEqual(['github_token:gho_current']);
-      expect(storedDevice()).toMatchObject({ desktopTokenFingerprint: sha256('gho_current') });
-      client.disconnect();
-    } finally {
-      spy.mockRestore();
-    }
+    onDigest = () => { token.current = 'gho_other'; };
+    const { client } = await boot();
+    client.connect();
+    await settle();
+    expect(authAttempts()).toEqual(['github_token:gho_current']);
+    expect(storedDevice()).toMatchObject({ desktopTokenFingerprint: sha256('gho_current') });
+    client.disconnect();
   });
 
   it('the next launch with the same token signs in with the stored device\'s challenge', async () => {
