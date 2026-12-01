@@ -10,6 +10,10 @@ function memoryStorage() {
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: (k: string) => { m.delete(k); }, m };
 }
 
+function eventsOf(body: Uint8Array): Array<{ d: Record<string, unknown> }> {
+  return JSON.parse(gunzipSync(Buffer.from(body)).toString()).events;
+}
+
 function harness(responses: Partial<Record<'config' | 'batch', { status: number; body?: string }>> = {}) {
   let t = 1_760_000_000_000;
   const calls: DiagHttpRequest[] = [];
@@ -126,6 +130,62 @@ describe('DiagClient (native DiagClient protocol)', () => {
     expect(h.store.rows.size).toBe(0);
     expect(h.recorder.record('app.launch', undefined)).toBe(false);
     expect(h.storage.m.get('kraki.diag.enabled')).toBe('false');
+  });
+
+  it('a trickle of events uploads about once a minute, merged, not once per 5 s tick', async () => {
+    const h = harness();
+    await h.configure();
+    h.advance(5_000); await h.client.tick(); // config
+    h.advance(15_000);
+    h.recorder.record('cmd.input', undefined, { clientId: 'c0', textLength: 1 }); await h.client.tick();
+    const batches = () => h.calls.filter((c) => c.path === 'batch');
+    expect(batches().length).toBe(1);
+    for (let n = 1; n <= 6; n++) {
+      h.advance(5_000);
+      h.recorder.record('cmd.input', undefined, { clientId: `c${n}`, textLength: n }); await h.client.tick();
+    }
+    expect(batches().length).toBe(1);
+    expect(h.store.rows.size).toBe(1); // merged into one batch
+    h.advance(30_000); await h.client.tick(); // a minute after the first upload
+    expect(batches().length).toBe(2);
+    expect(eventsOf(batches()[1]!.body!).map((e) => e.d.clientId)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+  });
+
+  it('a backlog written in many flushes uploads as a few full batches of at most 16 KB', async () => {
+    const h = harness();
+    await h.configure();
+    const total = 900;
+    for (let n = 0; n < total; n++) {
+      h.advance(10);
+      h.recorder.record('cmd.input', undefined, { clientId: crypto.randomUUID(), textLength: n });
+      await h.client.flush();
+    }
+    expect(h.store.rows.size).toBeLessThanOrEqual(3);
+    h.advance(5_000); await h.client.tick(); // config
+    h.advance(15_000);
+    for (let n = 0; n < 20; n++) { await h.client.tick(); h.advance(5_000); }
+    const batches = h.calls.filter((c) => c.path === 'batch');
+    const sent = batches.map((b) => eventsOf(b.body!).length);
+    expect(batches.length).toBeLessThanOrEqual(3);
+    expect(batches.every((b) => b.body!.byteLength <= 16 * 1024)).toBe(true);
+    expect(sent.slice(0, -1).every((n) => n >= 200)).toBe(true); // full; only the last one was still growing
+    expect(sent.reduce((a, b) => a + b, 0)).toBe(total);
+    expect(h.store.rows.size).toBe(0);
+  });
+
+  it('stops batch uploads for the UTC day at 1024 attempts, half the collector\'s 2048-file cap', async () => {
+    const h = harness();
+    h.storage.setItem('kraki.diag.day', new Date(1_760_000_000_000).toISOString().slice(0, 10));
+    h.storage.setItem('kraki.diag.files', '1024');
+    await h.configure(); h.recorder.record('app.launch', undefined);
+    h.advance(5_000); await h.client.tick(); // config
+    h.advance(15_000); await h.client.tick();
+    expect(h.calls.map((c) => c.path)).toEqual(['config']);
+    expect(h.storage.m.get('kraki.diag.uploadState')).toBe('daily_limit');
+    expect(h.store.rows.size).toBe(1);
+    h.advance(24 * 3600_000); await h.client.tick(); await h.client.tick(); // config, then the next UTC day's first batch
+    expect(h.calls.map((c) => c.path)).toEqual(['config', 'config', 'batch']);
+    expect(h.storage.m.get('kraki.diag.files')).toBe('1');
   });
 
   it('another relay/device never uploads the previous one\'s spool', async () => {

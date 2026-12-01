@@ -15,8 +15,11 @@ type Fields = Partial<Record<DiagField, DiagValue | undefined>>;
 const RUNNING_KEY = 'kraki.diag.running';
 /** Bound on events recorded before `start` (the outbox restores at module load). */
 const EARLY_LIMIT = 256;
-/** Events that are worth writing to disk soon (native KrakiDiag.record). */
-const FLUSH_SOON = new Set<DiagEventName>(['cmd.answer', 'cmd.input', 'outbox.state', 'echo.input', 'app.phase', 'ready.summary', 'outage.summary', 'open.summary', 'send.summary', 'voice.summary', 'ui.busy']);
+/**
+ * Events that are worth writing to disk soon (native DiagClient.promptFlushEvents).
+ * Not `ui.busy`: it can come many times a minute and waits for the 5 s tick.
+ */
+const FLUSH_SOON = new Set<DiagEventName>(['cmd.answer', 'cmd.input', 'outbox.state', 'echo.input', 'app.phase', 'ready.summary', 'outage.summary', 'open.summary', 'send.summary', 'voice.summary']);
 
 export class Diag {
   readonly stability = new StabilityTracker();

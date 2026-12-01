@@ -34,6 +34,7 @@ export class DiagSpool {
     await this.trim();
   }
   get first(): DiagSegment | undefined { return this.segments[0]; }
+  get last(): DiagSegment | undefined { return this.segments[this.segments.length - 1]; }
   get count(): number { return this.segments.length; }
   get bytes(): number { return this.segments.reduce((n, s) => n + s.bytes, 0); }
 
@@ -43,6 +44,19 @@ export class DiagSpool {
     await this.store.put(segment);
     this.segments.push(segment);
     await this.trim();
+  }
+  /**
+   * Rewrites the newest segment in place (one atomic store put); null when it
+   * is no longer the newest. Only for a batch never attempted: after an
+   * attempt, retries must send identical bytes. Memory is updated at once, so
+   * an upload that picks this segment afterwards sends these bytes.
+   */
+  replaceLast(name: string, data: Uint8Array): Promise<void> | null {
+    const last = this.last;
+    if (!last || last.name !== name || data.byteLength > BATCH_MAX_BYTES) return null;
+    const segment = { ...last, data, bytes: data.byteLength };
+    this.segments[this.segments.length - 1] = segment;
+    return this.store.put(segment).then(() => this.trim());
   }
   async remove(name: string): Promise<void> {
     await this.store.remove(name);
