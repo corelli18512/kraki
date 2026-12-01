@@ -233,9 +233,13 @@ export class EdgeAuthCache {
     const answer = result as Partial<AuthResult> | null;
     if (typeof answer !== 'object' || answer === null || answer.ok !== true || answer.deviceId !== asked.deviceId
       || answer.userId !== asked.userId || typeof answer.user !== 'object' || answer.user === null
+      // The account flag mirrored after a stored answer is keyed by user.id.
+      || answer.user.id !== asked.userId
       || !Array.isArray(answer.devices)) return 'skipped';
     const self = answer.devices.find((d) => d?.id === asked.deviceId);
     if (self?.publicKey !== row.public_key) return 'skipped';
+    // SQLite throws on an object and silently stores a number.
+    if (self.encryptionKey !== undefined && self.encryptionKey !== null && typeof self.encryptionKey !== 'string') return 'skipped';
     this.db.prepare('UPDATE edge_auth_cache SET encryption_key = ?, result_json = ?, verified_at = ? WHERE device_id = ?')
       .run(self.encryptionKey ?? null, JSON.stringify(answer), asked.sentAt, asked.deviceId);
     return 'stored';

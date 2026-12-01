@@ -355,6 +355,11 @@ describe('edge renews cached device answers on its status poll', () => {
       (r) => ({ ...r, devices: [] }),
       (r) => ({ ...r, ok: false }),
       () => 'nonsense',
+      // Review P2-2: the account the mirrored flag is written for.
+      (r) => ({ ...r, user: { ...r.user, id: 'u2' } }),
+      // Review P2-1: SQLite throws on an object (and must not stop the poll).
+      (r) => ({ ...r, devices: r.devices.map((d) => (d.id === 'phone' ? { ...d, encryptionKey: { not: 'a key' } } : d)) }),
+      (r) => ({ ...r, devices: r.devices.map((d) => (d.id === 'phone' ? { ...d, encryptionKey: 42 } : d)) }),
     ];
     for (const [i, tamper] of tampered.entries()) {
       vi.mocked(local.deviceStatuses).mockImplementationOnce((devices, region) => {
@@ -362,7 +367,7 @@ describe('edge renews cached device answers on its status poll', () => {
         return { ...answer, results: { phone: tamper(answer.results!.phone) as AuthResult } };
       });
       clock = t0 + 23 * HOUR + i;
-      await remote.pollDeviceStatus();
+      await expect(remote.pollDeviceStatus()).resolves.toBeUndefined();
       expect(cache.lookup('phone')?.verifiedAt, `tampered answer ${i}`).toBe(t0);
       expect(cache.identity('phone')).toEqual({ userId: 'u1', keyFingerprint: fp });
     }

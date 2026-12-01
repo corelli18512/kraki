@@ -196,10 +196,16 @@ export class RemoteAuthBackend implements AuthBackend {
       // Re-authenticated or dropped while later chunks were out: newer facts win.
       if (epoch !== cache.epoch(deviceId)) continue;
       if (status === 'ok') {
-        if (renewal && cache.renew(renewal.result, { deviceId, userId, keyFingerprint, epoch, sentAt: renewal.sentAt }) === 'stored') {
-          renewedCount++;
-          // Account-owned state mirrored with every stored answer (as storeAuthoritative).
-          this.onAuthoritative?.(renewal.result as AuthResult);
+        if (!renewal) continue;
+        // One malformed answer must never hold up the revocations after it.
+        try {
+          if (cache.renew(renewal.result, { deviceId, userId, keyFingerprint, epoch, sentAt: renewal.sentAt }) === 'stored') {
+            renewedCount++;
+            // Account-owned state mirrored with every stored answer (as storeAuthoritative).
+            this.onAuthoritative?.(renewal.result as AuthResult);
+          }
+        } catch (err) {
+          getLogger().warn('Edge-local auth renewal skipped', { deviceId, error: err instanceof Error ? err.message : String(err) });
         }
         continue;
       }
