@@ -165,6 +165,28 @@ describe('Kraki for Windows signs in with its stored device', () => {
     client.disconnect();
   });
 
+  it('the fingerprint recorded is always the token that signed in, even if the token file changes mid-sign-in', async () => {
+    const token = { current: 'gho_current' };
+    installDesktop(token);
+    accepted = new Set(['gho_current', 'gho_other']);
+    // The built-in Kraki saves another sign-in while this one is hashing.
+    const digest = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation((algorithm, data) => {
+      token.current = 'gho_other';
+      return digest(algorithm, data);
+    });
+    try {
+      const { client } = await boot();
+      client.connect();
+      await settle();
+      expect(authAttempts()).toEqual(['github_token:gho_current']);
+      expect(storedDevice()).toMatchObject({ desktopTokenFingerprint: sha256('gho_current') });
+      client.disconnect();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('the next launch with the same token signs in with the stored device\'s challenge', async () => {
     storeDevice('gho_current');
     installDesktop({ current: 'gho_current' });

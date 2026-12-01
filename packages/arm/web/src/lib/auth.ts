@@ -62,7 +62,8 @@ export async function desktopTokenFingerprint(token: string): Promise<string | u
 /** Send the initial auth message; the keys must be ready (`ensureDeviceKeys`).
  *  `desktopChallenge`: Kraki for Windows signs in with its stored device
  *  although the built-in Kraki's token is there (the token is the fallback).
- *  Returns true if a pairing token was consumed. */
+ *  `desktopToken`: the token the caller read (and fingerprinted); read here
+ *  when omitted. Returns true if a pairing token was consumed. */
 export async function sendAuth(
   send: (msg: Record<string, unknown>) => void,
   keyStore: AppKeyStore,
@@ -71,13 +72,14 @@ export async function sendAuth(
   githubCode: string | undefined,
   githubOAuthExtras?: { codeVerifier?: string; redirectUri?: string },
   desktopChallenge = false,
+  desktopTokenRead?: string,
 ): Promise<boolean> {
   const desktopBridge = window.krakiDesktop;
   const deviceName = desktopBridge?.deviceName ?? browserDeviceName(navigator.userAgent);
   // The desktop app signs in with the token of the Kraki built into it (as
   // Kraki for Mac does with its tentacle's), keeping its device id; with its
   // stored device instead while that token is the one it last signed in with.
-  const desktopToken = desktopChallenge && storedDeviceId ? undefined : desktopCredentials()?.token;
+  const desktopToken = desktopChallenge && storedDeviceId ? undefined : desktopTokenRead ?? desktopCredentials()?.token;
 
   const publicKey = await keyStore.getSigningPublicKey();
   const encryptionKey = await keyStore.getPublicKey();

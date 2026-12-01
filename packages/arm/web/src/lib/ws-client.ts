@@ -1481,6 +1481,9 @@ export class KrakiWSClient {
         redirectUri: this.transport.redirectUri,
       },
       this.desktopChallengeSent,
+      // The token fingerprinted above, not a second read: the recorded
+      // fingerprint is always the token that signed in.
+      desktopToken,
     );
     // A socket that closed while sendAuth awaited the keys dropped the frame:
     // keep the token and code for the next socket's auth.
