@@ -26,7 +26,11 @@ The phase-one progress/performance numbers below are a historical snapshot; they
   Normal releases run `verify-production.sh` (metrics present, normal identity, no test-build identity or UI). See `docs/stability-metrics.md`.
 - Target versions this round: iOS 0.1.8 (build number assigned by the TestFlight workflow), Mac 0.2.40 (42).
 - Settings has a "Record and Send Diagnostics" toggle (on by default in diagnostics builds), the last upload time, the pending amount and a manual problem-marker button.
-- Added `ui.busy` (busy intervals ≥50 ms completed by the main run loop while the app is on screen, excluding sleeping; tagged `phase=inactive` when not frontmost; not a watchdog stack),
+- Added `ui.busy` (busy intervals ≥50 ms completed by the main run loop while a window can be seen, excluding sleeping; tagged `phase=inactive` when visible but not frontmost; not a watchdog stack).
+  Mac (since 2026-11-30): nothing is recorded while no Kraki window can be seen — every window minimized, hidden or fully covered, the screen locked,
+  the screen saver running, the display or system asleep, or the user's session switched away — and an interval in progress when the
+  window is hidden is dropped: App Nap and timer throttling stretched those intervals into thousands of fake "stalls" a night, which
+  filled the collector's 2048 files a day. `ui.busy` is written to disk by the 5 s worker tick, not by its own early flush. Also
   `list.snapshot` (counts/seq bounds/pending changes), `session.view`, and cross-platform `voice.action` metadata.
 - REST is deployed as a **standalone service** (current entry point `packages/monitor/src/cli.ts`), with a read-only Node 24 built-in SQLite connection to Head's devices table;
   `/api/diag/v1/*` on the existing domain is reverse-proxied to loopback:4011, without upgrading/restarting Head/Pulse.
@@ -72,8 +76,12 @@ the real gaps are structured correlation, durable collection, remote collection 
   - Atomic complete batch files, at most 50 MiB / 2048 files, oldest evicted first; excluded from backups, private permissions.
 - `.../Diagnostics/KrakiDiag.swift`
   - Utility queue, flush to disk every 15 seconds; key events such as answers/receipts/outbox are coalesced and written locally after about 250 ms, without triggering an immediate upload.
+    (Current: the worker tick flushes every 5 s; `ui.busy` is not a key event.)
   - At most one pending key-event flush at any time; one dedicated HTTP task. A force kill/power loss can still lose the last unwritten events; zero loss is not promised.
   - After a normal success, wait at least 60 seconds before uploading again; delay 10 seconds after answer activity; failures back off exponentially up to 1 hour with jitter.
+    (Current, Swift and Windows: never-attempted batches merge up to 16 KiB / 48 KiB / 1000 events; a batch that can still grow waits 60 s
+    after the previous upload, full batches catch up one per 5 s tick; at most 1024 batch uploads per UTC day, half the collector's
+    2048 files, so the collector's 429 is never reached.)
   - No transfers on cellular/expensive/constrained networks; pause in Low Power Mode or at serious/critical thermal state.
   - At most 20 MiB of compressed HTTP request bodies attempted per UTC day, with the count persisted across restarts; failed attempts count too.
   - Turning the local switch off cancels the task and discards in-memory and unsent files. Bytes already on the network cannot be recalled.
