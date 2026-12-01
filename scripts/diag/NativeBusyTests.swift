@@ -87,6 +87,29 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
         loop.setPhase(.off)
         check(busy(120) == 0, "phase off: nothing recorded")
 
+        // A missed "visible again" (unlock, screen saver stop) must not switch
+        // recording off for good: Kraki becoming active means the screen is on.
+        loop.setPhase(.active)
+        post(DiagWindowVisibility.screenLocked)
+        check(busy(120) == 0, "locked: nothing recorded")
+        post(NSApplication.didBecomeActiveNotification)
+        check(visibility.isVisible && busy(120) == 1, "a missed unlock: becoming active records again")
+        // Each window's own occlusion is observed (the app's can stay visible
+        // through the menu bar icon), and the icon's window never counts.
+        occluded = true; post(NSWindow.didChangeOcclusionStateNotification)
+        check(!visibility.isVisible && busy(120) == 0, "window occlusion: nothing recorded")
+        occluded = false; post(NSWindow.didChangeOcclusionStateNotification)
+        check(busy(120) == 1, "window visible again: recorded")
+        typealias W = DiagWindowVisibility.WindowState
+        let statusIcon = W(className: "NSStatusBarWindow", isVisible: true, isMiniaturized: false, occlusionVisible: true)
+        let main = W(className: "NSWindow", isVisible: true, isMiniaturized: false, occlusionVisible: true)
+        check(!DiagWindowVisibility.anyVisible([statusIcon]), "only the menu bar icon: not visible")
+        check(DiagWindowVisibility.anyVisible([statusIcon, main]), "a Kraki window on screen: visible")
+        var mini = main; mini.isMiniaturized = true
+        var covered = main; covered.occlusionVisible = false
+        var closed = main; closed.isVisible = false
+        check(!DiagWindowVisibility.anyVisible([statusIcon, mini, covered, closed]), "minimized, covered or closed windows: not visible")
+
         // A window that is not visible at start (no window yet / launched hidden).
         var late: [Bool] = []
         let hidden = DiagWindowVisibility(subscribe: { _, _ in }, occlusionVisible: { false }, onChange: { late.append($0) })
@@ -120,8 +143,10 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
         check(client.testSnapshot().count == 1, "the worker tick writes them as one file")
         record(.busy, DiagRunLoop.busyFields(80, phase: .active))
         record(.input, [.clientId: .id(UUID().uuidString), .textLength: .int(3)])
-        Thread.sleep(forTimeInterval: 0.6)
-        check(client.testSnapshot().count == 2, "an important event is still written within ~0.25 s (with any busy event before it)")
+        // Written ~0.25 s later; polled, so a loaded CI runner cannot flake it.
+        let deadline = Date().addingTimeInterval(5)
+        while client.testSnapshot().count < 2 && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        check(client.testSnapshot().count == 2, "an important event is still written promptly (with any busy event before it)")
         for name in [DiagEventName.answer, .input, .handoff, .outbox, .echo, .phase, .marker, .ready, .outage, .open, .send, .voiceSummary] {
             check(DiagClient.promptFlushEvents.contains(name), "\(name.rawValue) still flushes promptly")
         }

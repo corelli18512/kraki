@@ -93,7 +93,7 @@ final class DiagWindowVisibility {
     var isVisible: Bool { hidden.isEmpty }
 
     init(subscribe: @escaping Subscribe = DiagWindowVisibility.systemSubscribe,
-         occlusionVisible: @escaping @MainActor () -> Bool = { NSApplication.shared.occlusionState.contains(.visible) },
+         occlusionVisible: @escaping @MainActor () -> Bool = DiagWindowVisibility.anyKrakiWindowVisible,
          onChange: @escaping (Bool) -> Void) {
         self.subscribe = subscribe
         self.occlusionVisible = occlusionVisible
@@ -116,12 +116,39 @@ final class DiagWindowVisibility {
         for (name, reason, isHidden) in signals {
             subscribe(name) { [weak self] in self?.set(reason, hidden: isHidden) }
         }
-        subscribe(NSApplication.didChangeOcclusionStateNotification) { [weak self] in
+        // The app's occlusion can stay visible through its menu bar icon, so
+        // each window's own occlusion counts too (minimized, closed, covered).
+        for name in [NSApplication.didChangeOcclusionStateNotification, NSWindow.didChangeOcclusionStateNotification] {
+            subscribe(name) { [weak self] in self?.refreshOcclusion() }
+        }
+        // The user brought Kraki to the front: the screen is on and unlocked,
+        // whatever notification was missed (a lost unlock / screen saver stop
+        // must not switch recording off until the next matching pair).
+        subscribe(NSApplication.didBecomeActiveNotification) { [weak self] in
             guard let self else { return }
-            self.set(.occluded, hidden: !self.occlusionVisible())
+            let was = self.isVisible
+            self.hidden.subtract([.screenLocked, .screenSaver, .displayAsleep, .systemAsleep, .sessionInactive])
+            if self.occlusionVisible() { self.hidden.remove(.occluded) } else { self.hidden.insert(.occluded) }
+            if self.isVisible != was { self.onChange(self.isVisible) }
         }
         if !occlusionVisible() { hidden.insert(.occluded) }
         onChange(isVisible)
+    }
+
+    private func refreshOcclusion() { set(.occluded, hidden: !occlusionVisible()) }
+
+    /// A window someone can see: on screen, not minimized, not fully covered,
+    /// and not the menu bar icon's own window (`NSStatusBarWindow`), which
+    /// stays visible while every Kraki window is hidden.
+    struct WindowState { var className: String; var isVisible: Bool; var isMiniaturized: Bool; var occlusionVisible: Bool }
+    nonisolated static func anyVisible(_ windows: [WindowState]) -> Bool {
+        windows.contains { $0.isVisible && !$0.isMiniaturized && $0.occlusionVisible && !$0.className.contains("StatusBarWindow") }
+    }
+    static func anyKrakiWindowVisible() -> Bool {
+        anyVisible(NSApplication.shared.windows.map {
+            WindowState(className: String(describing: type(of: $0)), isVisible: $0.isVisible,
+                        isMiniaturized: $0.isMiniaturized, occlusionVisible: $0.occlusionState.contains(.visible))
+        })
     }
 
     private func set(_ reason: Hidden, hidden isHidden: Bool) {
@@ -135,7 +162,8 @@ final class DiagWindowVisibility {
     /// while the app is not frontmost, which is exactly when they matter.
     nonisolated static func systemSubscribe(_ name: Notification.Name, _ handler: @escaping @MainActor () -> Void) {
         let run: @Sendable (Notification) -> Void = { _ in MainActor.assumeIsolated { handler() } }
-        if name == NSApplication.didChangeOcclusionStateNotification {
+        if [NSApplication.didChangeOcclusionStateNotification, NSWindow.didChangeOcclusionStateNotification,
+            NSApplication.didBecomeActiveNotification].contains(name) {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: run)
         } else if [screenLocked, screenUnlocked, screenSaverStarted, screenSaverStopped].contains(name) {
             DistributedNotificationCenter.default().addObserver(
