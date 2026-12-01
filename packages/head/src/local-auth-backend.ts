@@ -10,10 +10,10 @@ import { keyFingerprint } from './edge-auth-cache.js';
 import { v4 as uuid } from 'uuid';
 import type { AuthMethod, DeviceInfo, DeviceSummary } from '@kraki/protocol';
 import { deviceSummary } from './device-summary.js';
-import type { AuthBackend, AuthOutcome, ChallengeOutcome, AuthInfoConfig } from './auth-backend.js';
+import type { AuthBackend, AuthOutcome, AuthResult, ChallengeOutcome, AuthInfoConfig } from './auth-backend.js';
 import type { AuthProvider, AuthUser } from './auth.js';
 import { GitHubAuthProvider } from './auth.js';
-import type { Storage } from './storage.js';
+import type { Storage, StoredUser } from './storage.js';
 import type { PushManager } from './push/index.js';
 import { authLogField, getLogger } from './logger.js';
 import { DEFAULT_SIGNUP_REGION, suggestRegionForIp } from './ip-geo.js';
@@ -83,6 +83,12 @@ const ACCOUNT_DELETED = {
   code: 'account_deleted',
   message: 'This Kraki account was deleted.',
 };
+
+/** Renewals (`deviceStatuses`) one status request may ask for. */
+export const MAX_RENEWALS_PER_REQUEST = 25;
+/** Renewal results of one status request stop past this size (each answer
+ *  carries the account's device list, ~1 KB per device). */
+export const MAX_RENEWAL_BYTES = 64 * 1024;
 
 const PAIRING_DISABLED = {
   ok: false as const,
@@ -222,6 +228,11 @@ export class LocalAuthBackend implements AuthBackend {
     const regionCheck = this.checkRegion(user.userId, headRegion);
     if (regionCheck) return regionCheck;
 
+    return this.challengeResult(user, deviceId);
+  }
+
+  /** What a verified challenge answers (also an edge's renewal, see deviceStatuses). */
+  private challengeResult(user: StoredUser, deviceId: string): AuthResult {
     return {
       ok: true,
       userId: user.userId,
@@ -273,15 +284,28 @@ export class LocalAuthBackend implements AuthBackend {
    * `wrong_region` (with `redirects[id]`), or `key_changed` (the edge holds
    * another account or signing key for it than this service). Edges that
    * accept known devices locally (EdgeAuthCache) poll this for revocations.
+   *
+   * A device asked with `renew: true`, its account and its key fingerprint
+   * that is `ok` also gets `results[id]`: what a verified challenge of it
+   * would answer now, so the edge's copy stays fresh without a sign-in.
+   * Unlike a sign-in it changes nothing here (no last_seen, no key update).
+   * At most MAX_RENEWALS_PER_REQUEST, and results stop once they pass
+   * MAX_RENEWAL_BYTES (at least one is answered); the rest are asked again
+   * at the next poll. `results` is absent when no device asked to renew.
    * Null-prototype maps: device ids are caller-supplied.
    */
   deviceStatuses(
-    devices: Array<{ id: string; userId?: string; keyFingerprint?: string }>,
+    devices: Array<{ id: string; userId?: string; keyFingerprint?: string; renew?: boolean }>,
     headRegion?: string,
-  ): { statuses: Record<string, string>; redirects: Record<string, string> } {
+  ): { statuses: Record<string, string>; redirects: Record<string, string>; results?: Record<string, AuthResult> } {
     const statuses: Record<string, string> = Object.create(null);
     const redirects: Record<string, string> = Object.create(null);
-    for (const { id, userId, keyFingerprint: fingerprint } of devices) {
+    const results: Record<string, AuthResult> = Object.create(null);
+    let renewAsked = false;
+    let renewals = 0;
+    let renewalBytes = 0;
+    for (const { id, userId, keyFingerprint: fingerprint, renew } of devices) {
+      if (renew === true) renewAsked = true;
       if (this.storage.isDeletedDevice(id)) { statuses[id] = 'account_deleted'; continue; }
       const device = this.storage.getDevice(id);
       if (!device || !device.publicKey) { statuses[id] = 'unknown_device'; continue; }
@@ -298,8 +322,15 @@ export class LocalAuthBackend implements AuthBackend {
         continue;
       }
       statuses[id] = 'ok';
+      // Only for exactly the account and key the edge holds.
+      if (renew !== true || userId === undefined || fingerprint === undefined) continue;
+      if (++renewals > MAX_RENEWALS_PER_REQUEST || renewalBytes >= MAX_RENEWAL_BYTES) continue;
+      const user = this.storage.getUser(device.userId);
+      if (!user) continue;
+      results[id] = this.challengeResult(user, id);
+      renewalBytes += Buffer.byteLength(JSON.stringify(results[id]));
     }
-    return { statuses, redirects };
+    return renewAsked ? { statuses, redirects, results } : { statuses, redirects };
   }
 
   async removeDevice(userId: string, deviceId: string): Promise<boolean> {

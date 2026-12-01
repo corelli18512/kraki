@@ -295,6 +295,111 @@ describe('edge HeadServer with local challenge auth', () => {
   });
 });
 
+describe('edge and account-service Heads: the status poll renews cached answers', () => {
+  it('a device keeps signing in locally past 24 h; connected sockets see nothing; the account service does not mark it seen', async () => {
+    const phoneKeys = generateKeyPair();
+    const macKeys = generateKeyPair();
+    const account = new Storage(':memory:');
+    account.upsertRegion('us', 'wss://us.example.com', 'US', true);
+    account.upsertRegion('china', 'wss://cn.example.com', 'China', true);
+    account.upsertUser('u1', 'alice', 'open', undefined, 'china');
+    account.upsertDevice('phone', 'u1', 'iPhone', 'app', 'ios', exportPublicKey(phoneKeys.publicKey), 'enc-phone');
+    account.upsertDevice('mac', 'u1', 'Mac', 'tentacle', 'desktop', exportPublicKey(macKeys.publicKey), 'enc-mac');
+    const { serviceKey: edgeKey } = account.issueRegionServiceKey('china');
+    // The main Head (account service): its relay and its account API on one server, as cli.ts wires them.
+    const accountBackend = new LocalAuthBackend({ storage: account, authProviders: new Map(), region: 'us',
+      regionUrls: { us: 'wss://us.example.com', china: 'wss://cn.example.com' } });
+    const accountHead = new HeadServer(account, { authBackend: accountBackend, region: 'us' });
+    const api = new AccountApi({ authBackend: accountBackend, serviceKey: SERVICE_KEY });
+    const accountCalls: string[] = [];
+    const accountHttp = createServer(async (req, res) => {
+      accountCalls.push(req.url ?? '');
+      if (!(await api.handleRequest(req, res))) { res.writeHead(404); res.end(); }
+    });
+    accountHead.attach(accountHttp);
+    await new Promise<void>((r) => accountHttp.listen(0, r));
+    // The China edge, with the edge key and a clock the test moves.
+    let clock = 1_000_000_000;
+    const remote = new RemoteAuthBackend({ accountUrl: `http://localhost:${(accountHttp.address() as AddressInfo).port}`, serviceKey: edgeKey });
+    const edgeStorage = new Storage(':memory:');
+    const cache = new EdgeAuthCache(edgeStorage.rawDb, { now: () => clock });
+    await remote.enableLocalChallenge(cache, 'china', 60_000);
+    const edge = new HeadServer(edgeStorage, { authBackend: remote, region: 'china' });
+    const edgeHttp = createServer();
+    edge.attach(edgeHttp);
+    await new Promise<void>((r) => edgeHttp.listen(0, r));
+    const port = (edgeHttp.address() as AddressInfo).port;
+
+    async function connect(deviceId: string, keys: { privateKey: string }, device: Record<string, unknown>) {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      const messages: Record<string, unknown>[] = [];
+      let closed = false;
+      ws.on('message', (d) => {
+        const m = JSON.parse(d.toString());
+        messages.push(m);
+        if (m.type === 'auth_challenge') {
+          ws.send(JSON.stringify({ type: 'auth_response', deviceId, signature: signChallenge(m.nonce, keys.privateKey) }));
+        }
+      });
+      ws.on('close', () => { closed = true; });
+      await new Promise((r) => ws.on('open', r));
+      ws.send(JSON.stringify({ type: 'auth', auth: { method: 'challenge', deviceId }, device }));
+      const until = async (pred: () => boolean) => {
+        for (let i = 0; i < 300 && !pred(); i++) await new Promise((r) => setTimeout(r, 10));
+        expect(pred()).toBe(true);
+      };
+      await until(() => messages.some((m) => m.type === 'auth_ok' || m.type === 'auth_error'));
+      return { ws, messages, until, isClosed: () => closed };
+    }
+    const phoneDevice = { name: 'iPhone', role: 'app', kind: 'ios', encryptionKey: 'enc-phone' };
+    const macDevice = { name: 'Mac', role: 'tentacle', kind: 'desktop', encryptionKey: 'enc-mac' };
+
+    try {
+      const t0 = clock;
+      const mac = await connect('mac', macKeys, macDevice);
+      expect(mac.messages.some((m) => m.type === 'auth_ok')).toBe(true);
+      const first = await connect('phone', phoneKeys, phoneDevice);
+      expect(first.messages.some((m) => m.type === 'auth_ok')).toBe(true);
+      expect(accountCalls.filter((c) => c.startsWith('/api/auth/'))).toEqual(
+        ['/api/auth/challenge', '/api/auth/verify', '/api/auth/challenge', '/api/auth/verify']);
+      first.ws.close();
+      await first.until(() => first.isClosed());
+
+      account.rawDb.prepare("UPDATE devices SET last_seen = '2026-01-01 00:00:00' WHERE id = 'phone'").run();
+      await new Promise((r) => setTimeout(r, 100));
+      const macMessages = mac.messages.length;
+      clock = t0 + 23 * 3600_000;
+      await remote.pollDeviceStatus();
+      expect(cache.lookup('phone')?.verifiedAt).toBe(clock);
+      expect(cache.lookup('mac')?.verifiedAt).toBe(clock);
+      expect(account.getDevice('phone')?.lastSeen, 'a renewal is not a sign-in').toBe('2026-01-01 00:00:00');
+      expect(accountHead.connections.size, 'nobody is connected to the main Head').toBe(0);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(mac.messages.length, 'nothing sent to a connected device').toBe(macMessages);
+      expect(mac.isClosed()).toBe(false);
+
+      clock = t0 + 25 * 3600_000;
+      accountCalls.length = 0;
+      const second = await connect('phone', phoneKeys, phoneDevice);
+      const ok = second.messages.find((m) => m.type === 'auth_ok') as { devices: Array<{ id: string }> } | undefined;
+      expect(ok?.devices.map((d) => d.id).sort()).toEqual(['mac', 'phone']);
+      expect(accountCalls.filter((c) => c.startsWith('/api/auth/')), 'signed in locally at 25 h').toEqual([]);
+      second.ws.close();
+      mac.ws.close();
+    } finally {
+      remote.stopLocalChallenge();
+      edge.close();
+      accountHead.close();
+      edgeHttp.closeAllConnections();
+      accountHttp.closeAllConnections();
+      await new Promise<void>((r) => edgeHttp.close(() => r()));
+      await new Promise<void>((r) => accountHttp.close(() => r()));
+      edgeStorage.close();
+      account.close();
+    }
+  });
+});
+
 describe('signing key changed on a warm edge (fix/main-after-577 review)', () => {
   it('a device announcing another signing key gets an account-service challenge and a real verdict', async () => {
     const keys = generateKeyPair();

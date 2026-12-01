@@ -34,6 +34,10 @@ export interface EdgeRevocation {
 
 /** Status poll interval for cached devices (see EdgeAuthCache). */
 export const DEVICE_STATUS_POLL_MS = 5 * 60_000;
+/** Renewals one status request asks for (the account service answers at
+ *  most MAX_RENEWALS_PER_REQUEST); the oldest answers go first, the rest
+ *  wait for the next poll. */
+export const RENEWALS_PER_STATUS_REQUEST = 20;
 
 export interface RemoteAuthBackendOptions {
   /** Account Service base URL (e.g., http://localhost:5000) */
@@ -58,6 +62,7 @@ export class RemoteAuthBackend implements AuthBackend {
   private edgeRegion?: string;
   private localAuthReady = false;
   private statusTimer?: ReturnType<typeof setInterval>;
+  private statusPollMs = DEVICE_STATUS_POLL_MS;
   /** Bumped by start/stop: in-flight status polls and checks of an older
    *  lifecycle are dropped when they land. */
   private lifecycle = 0;
@@ -84,6 +89,7 @@ export class RemoteAuthBackend implements AuthBackend {
     this.edgeCache = cache;
     this.nonceSource = cache;
     this.edgeRegion = region;
+    this.statusPollMs = pollMs;
     const lifecycle = this.lifecycle;
     this.statusTimer = setInterval(() => { void this.pollDeviceStatus(); }, pollMs);
     this.statusTimer.unref?.();
@@ -115,7 +121,8 @@ export class RemoteAuthBackend implements AuthBackend {
   }
 
   /** Ask the account service about every cached device; forget and kick the
-   *  ones it no longer accepts here. */
+   *  ones it no longer accepts here, and store the fresh answers it gives
+   *  for those asked to renew (EdgeAuthCache.wantsRenewal). */
   async pollDeviceStatus(only?: string): Promise<void> {
     const cache = this.edgeCache;
     if (!cache) return;
@@ -125,16 +132,24 @@ export class RemoteAuthBackend implements AuthBackend {
     if (only === undefined) cache.pruneStale((deviceId) => this.isConnected?.(deviceId) ?? true);
     // Identity and epoch captured together, before any request is out.
     const entries = cache.entries().filter((e) => only === undefined || e.deviceId === only)
-      .map((e) => ({ ...e, epoch: cache.epoch(e.deviceId) }));
+      .map((e) => ({ ...e, epoch: cache.epoch(e.deviceId), renew: cache.wantsRenewal(e, this.statusPollMs) }));
     if (only !== undefined && entries.length === 0) return;
-    const statuses = new Map<string, { status: string; redirect?: string; epoch: number }>();
+    const statuses = new Map<string, {
+      status: string; redirect?: string; epoch: number; userId: string; keyFingerprint: string;
+      renewal?: { result: unknown; sentAt: number };
+    }>();
     // Always at least one request (an empty list still proves support).
-    // ~130 bytes per device: 300 stays well under the account API body limit.
+    // ~145 bytes per device: 300 stays well under the account API body limit.
     for (let i = 0; i === 0 || i < entries.length; i += 300) {
       const chunk = entries.slice(i, i + 300);
       const epochs = chunk.map((e) => e.epoch);
-      const res = await this.post<{ ok?: boolean; statuses?: unknown; redirects?: unknown; code?: string }>('/api/devices/status', {
-        devices: chunk.map((e) => ({ id: e.deviceId, userId: e.userId, keyFingerprint: e.keyFingerprint })),
+      const renewing = new Set(chunk.filter((e) => e.renew).sort((a, b) => a.verifiedAt - b.verifiedAt)
+        .slice(0, RENEWALS_PER_STATUS_REQUEST).map((e) => e.deviceId));
+      const sentAt = cache.time();
+      const res = await this.post<{ ok?: boolean; statuses?: unknown; redirects?: unknown; results?: unknown; code?: string }>('/api/devices/status', {
+        devices: chunk.map((e) => ({
+          id: e.deviceId, userId: e.userId, keyFingerprint: e.keyFingerprint, ...(renewing.has(e.deviceId) && { renew: true }),
+        })),
         headRegion: this.edgeRegion,
       });
       if (lifecycle !== this.lifecycle) return; // stopped meanwhile
@@ -151,6 +166,9 @@ export class RemoteAuthBackend implements AuthBackend {
       }
       const answered = res.statuses as Record<string, unknown>;
       const redirects = (typeof res.redirects === 'object' && res.redirects !== null ? res.redirects : {}) as Record<string, unknown>;
+      // An account service without renewals answers none: then nothing is
+      // renewed and answers age out as before.
+      const results = (typeof res.results === 'object' && res.results !== null ? res.results : {}) as Record<string, unknown>;
       chunk.forEach((e, j) => {
         // Only answers for exactly what was asked (own properties: an id like
         // `__proto__` must not slip through), and only if the device was not
@@ -158,25 +176,47 @@ export class RemoteAuthBackend implements AuthBackend {
         if (epochs[j] !== cache.epoch(e.deviceId)) return;
         const raw = Object.prototype.hasOwnProperty.call(answered, e.deviceId) ? answered[e.deviceId] : undefined;
         const redirect = Object.prototype.hasOwnProperty.call(redirects, e.deviceId) ? redirects[e.deviceId] : undefined;
+        const renewed = renewing.has(e.deviceId) && Object.prototype.hasOwnProperty.call(results, e.deviceId);
         statuses.set(e.deviceId, {
           // No answer for a device: not proof of anything, but no basis to
           // keep trusting it locally either.
           status: typeof raw === 'string' ? raw : 'unanswered',
           redirect: typeof redirect === 'string' ? redirect : undefined,
           epoch: epochs[j],
+          userId: e.userId,
+          keyFingerprint: e.keyFingerprint,
+          ...(renewed && { renewal: { result: results[e.deviceId], sentAt } }),
         });
       });
     }
     if (!this.localAuthReady) getLogger().info('Edge-local challenge auth enabled', { cached: entries.length });
     this.localAuthReady = true;
-    for (const [deviceId, { status, redirect, epoch }] of statuses) {
+    let renewedCount = 0;
+    for (const [deviceId, { status, redirect, epoch, userId, keyFingerprint, renewal }] of statuses) {
       // Re-authenticated or dropped while later chunks were out: newer facts win.
       if (epoch !== cache.epoch(deviceId)) continue;
-      if (status === 'ok') continue;
+      if (status === 'ok') {
+        if (!renewal) continue;
+        // One malformed answer must never hold up the revocations after it.
+        try {
+          if (cache.renew(renewal.result, { deviceId, userId, keyFingerprint, epoch, sentAt: renewal.sentAt }) === 'stored') {
+            renewedCount++;
+            // Account-owned state mirrored with every stored answer (as storeAuthoritative).
+            this.onAuthoritative?.(renewal.result as AuthResult);
+          }
+        } catch (err) {
+          getLogger().warn('Edge-local auth renewal skipped', { deviceId, error: err instanceof Error ? err.message : String(err) });
+        }
+        continue;
+      }
       cache.forget(deviceId);
       if (status === 'unanswered') continue;
       metrics().inc('auth.localRevoked');
       this.onRevoked?.({ deviceId, code: status, message: 'Device no longer accepted', redirect });
+    }
+    if (renewedCount > 0) {
+      metrics().inc('auth.localRenewed', renewedCount);
+      getLogger().info('Edge-local auth renewed', { renewed: renewedCount });
     }
   }
 
@@ -253,6 +293,7 @@ export class RemoteAuthBackend implements AuthBackend {
       if (cached && sameKeys && cache!.verifySignature(cached, nonce, signature)) {
         // Single use (nothing since checkNonce awaited).
         cache!.acceptNonce(nonce);
+        cache!.markUsed(deviceId);
         metrics().inc('auth.localVerify');
         if (cache!.claimRevalidation(deviceId)) {
           // The account service only verifies nonces it issued, so the

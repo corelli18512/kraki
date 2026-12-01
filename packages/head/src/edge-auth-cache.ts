@@ -19,7 +19,10 @@
  *      the connection and forgets the device, an `ok` changes nothing,
  *   3. polls the account service for the status of every cached device
  *      (`/api/devices/status`) so a removal elsewhere ends local trust within
- *      one poll interval.
+ *      one poll interval, and in the same poll asks for a fresh answer
+ *      about devices whose answer is getting old and that signed in here
+ *      recently (`wantsRenewal`, `renew`): a returning device keeps signing
+ *      in locally instead of every `maxStaleMs`.
  *
  * Anything else (unknown device, changed keys, a stale entry, an account
  * service that does not offer `/api/devices/status`) takes the remote path
@@ -37,6 +40,10 @@ export interface EdgeAuthCacheOptions {
   maxStaleMs?: number;
   /** Minimum time between background status checks of one device. */
   revalidateMs?: number;
+  /** Age of the last answer from which status polls ask for a fresh one. */
+  renewAfterMs?: number;
+  /** Devices that have not signed in here for longer are not renewed. */
+  renewIdleMs?: number;
   now?: () => number;
 }
 
@@ -49,12 +56,19 @@ export interface CachedDevice {
   verifiedAt: number;
 }
 
-/** Age limit of the account service's last full answer. Status polls only
- *  revoke; they do not refresh the device list / user data mirrored from
- *  that answer, so a device signs in through the account service at least
- *  once a day (which refreshes it). */
+/** Age limit of the account service's last full answer (a sign-in through
+ *  it, or a renewal in a status poll). A plain `ok` status does not refresh
+ *  the device list / user data mirrored from that answer, so it does not
+ *  extend this either. */
 export const DEFAULT_MAX_STALE_MS = 24 * 3600_000;
 export const DEFAULT_REVALIDATE_MS = 60_000;
+/** Half of DEFAULT_MAX_STALE_MS: a dozen hours of polls to get a renewal
+ *  through before the answer expires (the account service may be slow or
+ *  briefly unreachable). */
+export const DEFAULT_RENEW_AFTER_MS = 12 * 3600_000;
+/** A device unused here this long is no longer renewed: its row ages out,
+ *  and its next sign-in here goes to the account service once. */
+export const DEFAULT_RENEW_IDLE_MS = 30 * 24 * 3600_000;
 /** A challenge must be answered within this (the Head also enforces it per
  *  socket, for account-service nonces too). */
 const NONCE_TTL_MS = 5 * 60_000;
@@ -68,9 +82,21 @@ export function keyFingerprint(publicKey: string): string {
   return createHash('sha256').update(publicKey).digest('base64url').slice(0, 22);
 }
 
+/** A cached device as the status poll sends it. */
+export interface CacheEntry {
+  deviceId: string;
+  userId: string;
+  keyFingerprint: string;
+  verifiedAt: number;
+  /** Last sign-in here, local or through the account service. */
+  lastUsedAt: number;
+}
+
 export class EdgeAuthCache {
   readonly maxStaleMs: number;
   readonly revalidateMs: number;
+  readonly renewAfterMs: number;
+  readonly renewIdleMs: number;
   private readonly now: () => number;
   /** Nonces this edge issued itself (not the account service). They carry
    *  their own proof of origin, so issuing stores nothing (a flood of
@@ -93,6 +119,8 @@ export class EdgeAuthCache {
   constructor(private readonly db: Database.Database, options: EdgeAuthCacheOptions = {}) {
     this.maxStaleMs = options.maxStaleMs ?? DEFAULT_MAX_STALE_MS;
     this.revalidateMs = options.revalidateMs ?? DEFAULT_REVALIDATE_MS;
+    this.renewAfterMs = options.renewAfterMs ?? DEFAULT_RENEW_AFTER_MS;
+    this.renewIdleMs = options.renewIdleMs ?? DEFAULT_RENEW_IDLE_MS;
     this.now = options.now ?? Date.now;
     this.localNonces = new ChallengeNonces(NONCE_TTL_MS, () => this.now());
     db.exec(`CREATE TABLE IF NOT EXISTS edge_auth_cache (
@@ -101,9 +129,21 @@ export class EdgeAuthCache {
       public_key  TEXT NOT NULL,
       encryption_key TEXT,
       result_json TEXT NOT NULL,
-      verified_at INTEGER NOT NULL
+      verified_at INTEGER NOT NULL,
+      last_used_at INTEGER NOT NULL DEFAULT 0
     )`);
+    // Tables from before renewals lack last_used_at. The default (0) also
+    // covers rows written by an older edge after a rollback (it lists its
+    // columns): their last use is at least their last sign-in, verified_at.
+    const columns = db.prepare('PRAGMA table_info(edge_auth_cache)').all() as Array<{ name: string }>;
+    if (!columns.some((c) => c.name === 'last_used_at')) {
+      db.exec('ALTER TABLE edge_auth_cache ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0');
+    }
+    db.exec('UPDATE edge_auth_cache SET last_used_at = verified_at WHERE last_used_at = 0');
   }
+
+  /** Now, on this cache's clock (renewal requests are stamped with it). */
+  time(): number { return this.now(); }
 
   /** The account and key this edge currently trusts a device under. */
   identity(deviceId: string): { userId: string; keyFingerprint: string } | undefined {
@@ -135,7 +175,8 @@ export class EdgeAuthCache {
   }
 
   /**
-   * The account service accepted this device (challenge or token auth).
+   * The account service accepted this device (challenge or token auth): a
+   * sign-in, so also its last use here.
    * `epochAtRequest` (from `epoch()` before the request was sent) fences the
    * answer: if the device was dropped, or a newer answer was stored, since
    * the request left, this one is `stale` and must not be acted on (but see
@@ -148,9 +189,59 @@ export class EdgeAuthCache {
     if (!self?.publicKey) return 'skipped'; // no signing key: cannot do challenge auth anyway
     this.bump(result.deviceId);
     this.db.prepare(`INSERT OR REPLACE INTO edge_auth_cache
-      (device_id, user_id, public_key, encryption_key, result_json, verified_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      (device_id, user_id, public_key, encryption_key, result_json, verified_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .run(result.deviceId, result.userId, self.publicKey, self.encryptionKey ?? null,
-        JSON.stringify(result), this.now());
+        JSON.stringify(result), this.now(), this.now());
+    return 'stored';
+  }
+
+  /** The device signed in here locally. */
+  markUsed(deviceId: string): void {
+    this.db.prepare('UPDATE edge_auth_cache SET last_used_at = ? WHERE device_id = ?').run(this.now(), deviceId);
+  }
+
+  /**
+   * Whether a status poll should ask for a fresh answer about this device:
+   * its answer is still valid, but older than `renewAfterMs` or would expire
+   * before the next poll (`nextPollMs` away), and it signed in here within
+   * `renewIdleMs`.
+   */
+  wantsRenewal(entry: CacheEntry, nextPollMs: number): boolean {
+    const age = this.now() - entry.verifiedAt;
+    if (age > this.maxStaleMs || this.now() - entry.lastUsedAt > this.renewIdleMs) return false;
+    return age >= this.renewAfterMs || age + nextPollMs >= this.maxStaleMs;
+  }
+
+  /**
+   * A fresh answer from a status poll that asked to renew `asked` (identity
+   * and `epoch()` captured before the request, `sentAt` from `time()` when
+   * it was sent). Stored only if it is about exactly that account and key
+   * and nothing happened to the device since: no drop, no newer answer
+   * (epoch), no newer answer from another renewal (verified_at). The answer
+   * counts from `sentAt`. Not a trust change (same account and key): the
+   * epoch stays, so a sign-in in flight still stores its own answer.
+   */
+  renew(
+    result: unknown,
+    asked: { deviceId: string; userId: string; keyFingerprint: string; epoch: number; sentAt: number },
+  ): 'stored' | 'stale' | 'skipped' {
+    if (asked.epoch !== this.epoch(asked.deviceId)) return 'stale';
+    const row = this.db.prepare('SELECT user_id, public_key, verified_at FROM edge_auth_cache WHERE device_id = ?')
+      .get(asked.deviceId) as { user_id: string; public_key: string; verified_at: number } | undefined;
+    if (!row || row.user_id !== asked.userId || keyFingerprint(row.public_key) !== asked.keyFingerprint) return 'stale';
+    if (row.verified_at >= asked.sentAt) return 'stale';
+    const answer = result as Partial<AuthResult> | null;
+    if (typeof answer !== 'object' || answer === null || answer.ok !== true || answer.deviceId !== asked.deviceId
+      || answer.userId !== asked.userId || typeof answer.user !== 'object' || answer.user === null
+      // The account flag mirrored after a stored answer is keyed by user.id.
+      || answer.user.id !== asked.userId
+      || !Array.isArray(answer.devices)) return 'skipped';
+    const self = answer.devices.find((d) => d?.id === asked.deviceId);
+    if (self?.publicKey !== row.public_key) return 'skipped';
+    // SQLite throws on an object and silently stores a number.
+    if (self.encryptionKey !== undefined && self.encryptionKey !== null && typeof self.encryptionKey !== 'string') return 'skipped';
+    this.db.prepare('UPDATE edge_auth_cache SET encryption_key = ?, result_json = ?, verified_at = ? WHERE device_id = ?')
+      .run(self.encryptionKey ?? null, JSON.stringify(answer), asked.sentAt, asked.deviceId);
     return 'stored';
   }
 
@@ -226,10 +317,13 @@ export class EdgeAuthCache {
   }
 
   /** Cached devices with their key fingerprints (status poll payload). */
-  entries(): Array<{ deviceId: string; userId: string; keyFingerprint: string }> {
-    return (this.db.prepare('SELECT device_id, user_id, public_key FROM edge_auth_cache').all() as
-      Array<{ device_id: string; user_id: string; public_key: string }>)
-      .map((r) => ({ deviceId: r.device_id, userId: r.user_id, keyFingerprint: keyFingerprint(r.public_key) }));
+  entries(): CacheEntry[] {
+    return (this.db.prepare('SELECT device_id, user_id, public_key, verified_at, last_used_at FROM edge_auth_cache').all() as
+      Array<{ device_id: string; user_id: string; public_key: string; verified_at: number; last_used_at: number }>)
+      .map((r) => ({
+        deviceId: r.device_id, userId: r.user_id, keyFingerprint: keyFingerprint(r.public_key),
+        verifiedAt: r.verified_at, lastUsedAt: r.last_used_at,
+      }));
   }
 
   issueNonce(deviceId: string): string {
