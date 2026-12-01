@@ -9,10 +9,10 @@ import type { ContentRef, InnerMessage, SessionListMessage, SessionSubscriptionS
 import { outbox } from './chat/outbox';
 import { HEAD_CONTROL_TYPES, HEAD_PULSE_TARGET, PAYLOAD_FRAGMENT_FEATURE, PayloadAssembler, QUESTION_WITHDRAWN_FEATURE, isPayloadFragment, normalizeSessionMode, reassembledPayloadNamesSender, type SessionMode } from '@kraki/protocol';
 import { clearDeviceKeys, createAppKeyStore } from './e2e';
-import { KrakiTransport, loadStoredDevice, STORAGE_KEY, type MessageHandler } from './transport';
+import { forgetDesktopTokenFingerprint, KrakiTransport, loadStoredDevice, recordDesktopTokenFingerprint, STORAGE_KEY, storedDesktopTokenFingerprint, type MessageHandler } from './transport';
 import { EncryptionHandler } from './encryption';
 import { markSessionRead } from './replay';
-import { browserCanKeepKeys, ensureDeviceKeys, sendAuth, handleAuthChallenge, processAuthOk, processAuthError, applyPreferences } from './auth';
+import { browserCanKeepKeys, desktopTokenFingerprint, ensureDeviceKeys, sendAuth, handleAuthChallenge, processAuthOk, processAuthError, applyPreferences } from './auth';
 import { handleDataMessage } from './message-router';
 import { getStore, setStoreState } from './store-adapter';
 import { messageProvider } from './message-provider';
@@ -111,6 +111,15 @@ export class KrakiWSClient {
   private lastDeliveryAt = 0;
   /** The built-in Kraki's token this socket signed in with (Kraki for Windows). */
   private desktopTokenSent: string | undefined;
+  /** Kraki for Windows: this socket signs in with the stored device's
+   *  challenge, the built-in Kraki's token being the fallback. */
+  private desktopChallengeSent = false;
+  /** The stored device's challenge failed in this run: the built-in Kraki's
+   *  token signs in until the app is started again. */
+  private desktopChallengeFailed = false;
+  /** Fingerprint of the built-in Kraki's token this socket's sign-in
+   *  belongs to, recorded with the stored device on `auth_ok`. */
+  private desktopSignInFingerprint: Promise<string | undefined> | undefined;
   private attachmentPulls = new AttachmentPullQueue(({ sessionId, id, index }) => {
     if (getStore().status !== 'connected' && !this.localLink?.isLinked(getStore().sessions.get(sessionId)?.deviceId)) return false;
     const deviceId = getStore().deviceId;
@@ -252,11 +261,24 @@ export class KrakiWSClient {
     if (!token || !code || !DESKTOP_TOKEN_REFUSED.has(code)) return false;
     logger.warn('Relay refused the built-in Kraki\'s sign-in', { code });
     setDesktopCredentialsRefused(token);
+    forgetDesktopTokenFingerprint();
     this.disconnect();
     const store = getStore();
     store.setLastError(null);
     store.setStatus('awaiting_login');
     return true;
+  }
+
+  /** Kraki for Windows: the stored device's challenge was refused (any
+   *  code, a region redirect too) or could not be signed. Sign in with the
+   *  built-in Kraki's token on a fresh socket now, quietly: the device id,
+   *  keys, sessions and cached data stay, and no error is shown. */
+  private fallBackFromDesktopChallenge(reason: string): void {
+    logger.warn('Stored device sign-in failed; signing in with the built-in Kraki', { reason });
+    this.desktopChallengeFailed = true;
+    this.desktopChallengeSent = false;
+    this.endConnectionScope();
+    this.transport.redirectToRelay(this.transport.url);
   }
 
   constructor(url?: string) {
@@ -1396,8 +1418,11 @@ export class KrakiWSClient {
 
   private async authenticate(): Promise<void> {
     // Same choice as sendAuth: a pairing token or OAuth code goes first.
-    this.desktopTokenSent = this.transport.pairingToken || this.transport.githubCode
+    const desktopToken = this.transport.pairingToken || this.transport.githubCode
       ? undefined : desktopCredentials()?.token ?? undefined;
+    this.desktopTokenSent = desktopToken;
+    this.desktopChallengeSent = false;
+    this.desktopSignInFingerprint = undefined;
     const hasCredentials = this.transport.pairingToken || this.transport.storedDeviceId || this.transport.githubCode
       || desktopCredentials();
 
@@ -1425,6 +1450,26 @@ export class KrakiWSClient {
       return;
     }
 
+    if (desktopToken) {
+      const fingerprint = desktopTokenFingerprint(desktopToken);
+      this.desktopSignInFingerprint = fingerprint;
+      // Kraki for Windows: the stored device, its keys ready, last signed in
+      // on this relay with the token the built-in Kraki still has (same
+      // account): its challenge, which an edge Head verifies itself. Any
+      // other token, relay or a failed challenge: the token.
+      const deviceId = this.transport.storedDeviceId;
+      const recorded = deviceId && !this.desktopChallengeFailed
+        ? storedDesktopTokenFingerprint(this.transport.url, deviceId) : undefined;
+      if (recorded) {
+        const matches = (await fingerprint) === recorded;
+        if (epoch !== this.connectionEpoch) return;
+        if (matches) {
+          this.desktopChallengeSent = true;
+          this.desktopTokenSent = undefined;
+        }
+      }
+    }
+
     const usedToken = await sendAuth(
       (msg) => { if (epoch === this.connectionEpoch) this.transport.sendRaw(msg); },
       this.encryption.keyStore,
@@ -1435,6 +1480,7 @@ export class KrakiWSClient {
         codeVerifier: this.transport.codeVerifier,
         redirectUri: this.transport.redirectUri,
       },
+      this.desktopChallengeSent,
     );
     // A socket that closed while sendAuth awaited the keys dropped the frame:
     // keep the token and code for the next socket's auth.
@@ -1534,11 +1580,20 @@ export class KrakiWSClient {
         // Only a refusal of the sign-in itself counts; later auth errors in
         // this session are not about the built-in token.
         this.desktopTokenSent = undefined;
+        this.desktopChallengeSent = false;
         this.transport.setAuthenticated(true);
         processAuthOk(msg, this.transport.url, {
           setStoredDeviceId: (id) => { this.transport.storedDeviceId = id; },
           drainEncryptedQueue: () => this.drainEncryptedQueue(),
         });
+        if (this.desktopSignInFingerprint) {
+          // The next launch signs in with this device while the built-in
+          // Kraki keeps this token (a pairing or OAuth sign-in records none).
+          const relay = this.transport.url;
+          const deviceId = msg.deviceId;
+          void this.desktopSignInFingerprint.then((fp) => { if (fp) recordDesktopTokenFingerprint(relay, deviceId, fp); });
+          this.desktopSignInFingerprint = undefined;
+        }
         // Performance data: signed with this device's own key (native
         // KrakiDiag.configure), then the opening/outage clocks move on.
         if (getStore().deviceId) {
@@ -1567,16 +1622,24 @@ export class KrakiWSClient {
         }
         break;
 
-      case 'auth_challenge':
+      case 'auth_challenge': {
+        const epoch = this.connectionEpoch;
         handleAuthChallenge(
           (msg as AuthChallengeMessage).nonce,
           this.encryption.keyStore,
           this.transport.storedDeviceId,
           (m) => this.transport.sendRaw(m),
+          this.desktopChallengeSent
+            ? () => { if (epoch === this.connectionEpoch) this.fallBackFromDesktopChallenge('challenge_not_signed'); }
+            : undefined,
         );
         break;
+      }
 
       case 'auth_error':
+        // Only a refused token is handled below; a refused challenge never
+        // clears this PC's sign-in or shows an error.
+        if (this.desktopChallengeSent) { this.fallBackFromDesktopChallenge((msg as { code?: string }).code ?? 'auth_error'); break; }
         if ((msg as { code?: string }).code === 'account_deleted') { this.accountWasDeleted(); break; }
         if (this.desktopTokenRefused((msg as { code?: string }).code)) break;
         processAuthError(msg as Parameters<typeof processAuthError>[0], this.transport.storedDeviceId, {

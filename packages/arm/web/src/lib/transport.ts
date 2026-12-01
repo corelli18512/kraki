@@ -42,6 +42,17 @@ export const STORAGE_KEY = 'kraki_device';
 export interface StoredDevice {
   relay: string;
   deviceId: string;
+  /** Kraki for Windows: SHA-256 (hex) of the built-in Kraki's GitHub token
+   *  whose sign-in on `relay` last registered this device (never the token).
+   *  While the built-in Kraki still has that token, the app signs in with
+   *  this device's challenge, which an edge Head verifies itself. */
+  desktopTokenFingerprint?: string;
+}
+
+/** Log line fields: the token fingerprint stays out of the logs. */
+function loggable(device: StoredDevice | null): { relay: string; deviceId: string; desktopToken?: true } | null {
+  if (!device) return null;
+  return { relay: device.relay, deviceId: device.deviceId, ...(device.desktopTokenFingerprint ? { desktopToken: true as const } : {}) };
 }
 
 export function getUrlParams(): { relay?: string; token?: string; key?: string; githubCode?: string; oauthState?: string } {
@@ -59,7 +70,7 @@ export function loadStoredDevice(): StoredDevice | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const result = raw ? JSON.parse(raw) : null;
-    logger.info('loadStoredDevice:', result);
+    logger.info('loadStoredDevice:', loggable(result));
     return result;
   } catch { return null; }
 }
@@ -78,8 +89,35 @@ export function hasStoredDevice(): boolean {
 }
 
 export function saveStoredDevice(device: StoredDevice): void {
-  logger.info('saveStoredDevice:', device);
+  logger.info('saveStoredDevice:', loggable(device));
   localStorage.setItem(STORAGE_KEY, JSON.stringify(device));
+}
+
+/** The built-in Kraki's token fingerprint recorded for this device on this
+ *  relay, or undefined when another device or relay is stored. */
+export function storedDesktopTokenFingerprint(relay: string, deviceId: string): string | undefined {
+  const stored = readStoredDevice();
+  if (!stored || stored.relay !== relay || stored.deviceId !== deviceId) return undefined;
+  return typeof stored.desktopTokenFingerprint === 'string' ? stored.desktopTokenFingerprint : undefined;
+}
+
+/** After `auth_ok` of a sign-in with the built-in Kraki's token (or the
+ *  challenge that matched it): record the token's fingerprint with the
+ *  device, unless another device or relay is stored by now. */
+export function recordDesktopTokenFingerprint(relay: string, deviceId: string, fingerprint: string): void {
+  const stored = readStoredDevice();
+  if (!stored || stored.relay !== relay || stored.deviceId !== deviceId) return;
+  if (stored.desktopTokenFingerprint === fingerprint) return;
+  saveStoredDevice({ relay, deviceId, desktopTokenFingerprint: fingerprint });
+}
+
+/** The relay refused the built-in Kraki's token: the next launch signs in
+ *  with the token again (and is refused, as before), never with the stored
+ *  device's challenge. The device itself is kept. */
+export function forgetDesktopTokenFingerprint(): void {
+  const stored = readStoredDevice();
+  if (!stored?.desktopTokenFingerprint) return;
+  saveStoredDevice({ relay: stored.relay, deviceId: stored.deviceId });
 }
 
 export interface TransportCallbacks {
