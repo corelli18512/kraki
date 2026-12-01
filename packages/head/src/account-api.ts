@@ -283,8 +283,10 @@ export class AccountApi {
   }
 
   /** Service-key route: an edge asks which of the devices it accepts locally
-   *  may still sign in there (EdgeAuthCache revocation poll). A region-scoped
-   *  edge is always checked against its own region. */
+   *  may still sign in there (EdgeAuthCache revocation poll), and with
+   *  `renew: true` on a device for a fresh answer about it (`results`, see
+   *  LocalAuthBackend.deviceStatuses). A region-scoped edge is always checked
+   *  against its own region. */
   private async handleDeviceStatus(req: IncomingMessage, res: ServerResponse, caller: ServiceCaller): Promise<boolean> {
     const body = await readBody(req);
     // `devices` (id + the account and key the edge trusts) is what current
@@ -300,8 +302,9 @@ export class AccountApi {
       return true;
     }
     const region = caller.admin ? (typeof body?.headRegion === 'string' ? body.headRegion : undefined) : caller.region;
-    const { statuses, redirects } = this.backend.deviceStatuses(rawDevices as Array<{ id: string; userId?: string; keyFingerprint?: string }>, region);
-    this.json(res, 200, { ok: true, statuses, redirects });
+    const { statuses, redirects, results } = this.backend.deviceStatuses(
+      rawDevices as Array<{ id: string; userId?: string; keyFingerprint?: string; renew?: boolean }>, region);
+    this.json(res, 200, { ok: true, statuses, redirects, ...(results && { results }) });
     return true;
   }
 
