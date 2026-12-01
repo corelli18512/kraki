@@ -18,11 +18,7 @@ enum KrakiDiag {
     static func start() { _ = once }
     static func record(_ name: DiagEventName, session: String? = nil, _ fields: [DiagField: DiagValue] = [:]) {
         guard recorder.record(name, session: session, fields) else { return }
-        switch name {
-        case .answer, .input, .handoff, .outbox, .echo, .phase, .busy, .marker, .ready, .outage, .open, .send, .voiceSummary:
-            client.requestFlush()
-        default: break
-        }
+        client.recorded(name)
     }
     static func configure(relay: String, device: String, sign: @escaping (String) throws -> String) {
         client.configure(relay: relay, device: device, sign: sign)
@@ -168,6 +164,22 @@ final class DiagClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private var configFailures = 0
     private var dailyDay = ""
     private var dailyBytes = 0
+    private var dailyFiles = 0
+    /// Start of the last batch upload attempt.
+    private var lastUpload = Date.distantPast
+    /// A batch that can still grow waits this long after the previous upload:
+    /// a trickle of events is about one upload a minute, not one per 5 s tick.
+    static let steadyUploadInterval: TimeInterval = 60
+    /// Batch uploads attempted per UTC day, half the collector's 2048 files a
+    /// device a day (it answers 429 to every later upload that day). Counts
+    /// attempts, so retries and a lost counter still leave headroom.
+    static let dailyUploadLimit = 1024
+    /// Persisted within ~0.25 s: low-frequency events that matter after a
+    /// crash or kill. Everything else (`ui.busy` can come many times a minute)
+    /// is written by the 5 s worker tick.
+    static let promptFlushEvents: Set<DiagEventName> = [
+        .answer, .input, .handoff, .outbox, .echo, .phase, .marker, .ready, .outage, .open, .send, .voiceSummary,
+    ]
     private lazy var session: URLSession = {
         let config = sessionConfiguration ?? URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -239,6 +251,7 @@ final class DiagClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             self.nextUpload = Date().addingTimeInterval(15)
             self.dailyDay = self.defaults.string(forKey: "kraki.diag.day") ?? ""
             self.dailyBytes = self.defaults.integer(forKey: "kraki.diag.bytes")
+            self.dailyFiles = self.defaults.integer(forKey: "kraki.diag.files")
         }
     }
     func setEnabled(_ enabled: Bool) {
@@ -288,6 +301,10 @@ final class DiagClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     /// Write recorded events to the spool now (no upload).
     func flushNow() { queue.async { self.flush() } }
     func userActivity() { queue.async { self.nextUpload = max(self.nextUpload, Date().addingTimeInterval(10)) } }
+    /// Called for every recorded event: only `promptFlushEvents` flush early.
+    func recorded(_ name: DiagEventName) {
+        if Self.promptFlushEvents.contains(name) { requestFlush() }
+    }
     /// One coalesced local flush for important low-frequency events. This does
     /// NOT trigger an upload or allocate an unbounded Dispatch task per event.
     func requestFlush() {
@@ -312,7 +329,16 @@ final class DiagClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         if Date() >= nextConfig { sendConfig(); return }
         guard remoteEnabled, Date() >= nextUpload, let spool else { return }
-        do { try spool.compact() }
+        let today = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
+        if dailyDay != today { dailyDay = today; dailyBytes = 0; dailyFiles = 0 }
+        guard dailyFiles < Self.dailyUploadLimit else {
+            // Unsent batches stay in the spool until the next UTC day.
+            nextUpload = Date().addingTimeInterval(300)
+            defaults.set("daily_limit", forKey: "kraki.diag.uploadState")
+            return
+        }
+        let head: DiagSpool.Head
+        do { head = try spool.compact() }
         catch {
             // Complete any crash-safe merge before considering another upload.
             self.spool = try? DiagSpool(directory: spool.directory)
@@ -322,8 +348,15 @@ final class DiagClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         }
         publishQueueHealth()
         guard let segment = spool.segments.first else { return }
-        let today = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
-        if dailyDay != today { dailyDay = today; dailyBytes = 0 }
+        switch head {
+        case .merging:
+            return // catch-up: merge the rest of the backlog on the next tick first
+        case .open where Date() < lastUpload.addingTimeInterval(Self.steadyUploadInterval):
+            nextUpload = lastUpload.addingTimeInterval(Self.steadyUploadInterval)
+            return
+        case .open, .sealed:
+            break
+        }
         guard dailyBytes + segment.bytes <= 20 * 1024 * 1024 else { return }
         guard let bytes = try? Data(contentsOf: segment.url), bytes.count <= 16 * 1024,
               let id = segment.url.deletingPathExtension().lastPathComponent.split(separator: "_").last else {
@@ -333,8 +366,11 @@ final class DiagClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         catch { defaults.set("local_io", forKey: "kraki.diag.uploadState"); return }
         // Count attempted uploads, not just successful bytes, across relaunches.
         dailyBytes += bytes.count
+        dailyFiles += 1
+        lastUpload = Date()
         defaults.set(dailyDay, forKey: "kraki.diag.day")
         defaults.set(dailyBytes, forKey: "kraki.diag.bytes")
+        defaults.set(dailyFiles, forKey: "kraki.diag.files")
         send(path: "batch", body: bytes, id: String(id)) { status, _ in
             // Success counters stay local: logging every successful upload would
             // perpetually generate another batch while the app is idle.
@@ -351,8 +387,10 @@ final class DiagClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             }
             self.defaults.set(status == 204 ? "ok" : "http_\(status)", forKey: "kraki.diag.uploadState")
             self.publishQueueHealth()
-            // Bounded catch-up, at most one request per 5s worker tick (<30/min
-            // including config). Errors retain exponential backoff/identical bytes.
+            // Catch-up of sealed (full) batches: at most one request per 5 s
+            // worker tick; a batch that can still grow waits for
+            // `steadyUploadInterval` (tick). Errors retain exponential
+            // backoff/identical bytes.
             let delay = status == 204 ? 5.0 : min(3600, 60 * pow(2, Double(self.failures))) + Double.random(in: 0...10)
             self.nextUpload = Date().addingTimeInterval(delay)
         }

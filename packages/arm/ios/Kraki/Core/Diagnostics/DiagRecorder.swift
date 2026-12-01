@@ -275,10 +275,22 @@ final class DiagSpool {
         try FileManager.default.removeItem(at: journal)
     }
 
+    /// What `compact()` left at the head of the queue.
+    enum Head {
+        /// Takes no more events: attempted (retry identical bytes), full, or
+        /// followed by a batch it cannot merge (another process or build).
+        case sealed
+        /// Holds every pending event; later records can still be merged in.
+        case open
+        /// More never-attempted files wait beyond this call's decode bound.
+        case merging
+    }
+
     /// Merge only never-attempted adjacent batches of the SAME process/image.
     /// Journal first; on a crash finish replacement before any network task.
     /// Bound decoding work to 64 small files per tick; old builds are immutable.
-    func compact() throws {
+    @discardableResult
+    func compact() throws -> Head {
         let journal = directory.appendingPathComponent("merge.json")
         if FileManager.default.fileExists(atPath: journal.path) {
             // A previous partial IO failure needs a fresh disk inventory.
@@ -289,29 +301,30 @@ final class DiagSpool {
         var events: [[String: Any]] = []
         let id = UUID().uuidString
         var encoded = Data()
+        var head = segments.count > 64 ? Head.merging : .open
         for segment in segments.prefix(64) {
-            guard FileManager.default.fileExists(atPath: segment.url.appendingPathExtension("fresh").path) else { break }
+            guard FileManager.default.fileExists(atPath: segment.url.appendingPathExtension("fresh").path) else { head = .sealed; break }
             guard let data = try? Data(contentsOf: segment.url),
                   let raw = try? diagGunzip(data),
                   var batch = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
                   let incoming = batch.removeValue(forKey: "events") as? [[String: Any]] else {
                 // Corrupt best-effort telemetry must not block the entire queue.
                 remove(segment.url); evicted += 1
-                return
+                return .merging
             }
             batch.removeValue(forKey: "batchId")
-            if let metadata, !NSDictionary(dictionary: metadata).isEqual(to: batch) { break }
+            if let metadata, !NSDictionary(dictionary: metadata).isEqual(to: batch) { head = .sealed; break }
             if metadata == nil { metadata = batch }
             var candidate = batch
             candidate["batchId"] = id
             candidate["events"] = events + incoming
             let json = try JSONSerialization.data(withJSONObject: candidate, options: [.sortedKeys])
-            guard events.count + incoming.count <= 1000, json.count <= 48 * 1024 else { break }
+            guard events.count + incoming.count <= 1000, json.count <= 48 * 1024 else { head = .sealed; break }
             let compressed = try diagGzip(json)
-            guard compressed.count <= 16 * 1024 else { break }
+            guard compressed.count <= 16 * 1024 else { head = .sealed; break }
             encoded = compressed; events += incoming; sources.append(segment)
         }
-        guard sources.count > 1, let first = sources.first else { return }
+        guard sources.count > 1, let first = sources.first else { return head }
         let prefix = first.url.lastPathComponent.split(separator: "_", maxSplits: 1)[0]
         let name = "\(prefix)_\(id).gz"
         let merge = Merge(sources: sources.map { $0.url.lastPathComponent }, output: name, data: encoded)
@@ -319,6 +332,7 @@ final class DiagSpool {
         try recoverMerge()
         segments.removeFirst(sources.count)
         segments.insert(Segment(url: directory.appendingPathComponent(name), bytes: encoded.count), at: 0)
+        return head
     }
     private func trim() {
         while bytes > maxBytes || segments.count > maxFiles {

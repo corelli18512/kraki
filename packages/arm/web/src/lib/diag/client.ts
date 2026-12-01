@@ -31,11 +31,21 @@ export interface DiagClientDeps {
 }
 
 const KEY = {
-  enabled: 'kraki.diag.enabled', day: 'kraki.diag.day', bytes: 'kraki.diag.bytes',
+  enabled: 'kraki.diag.enabled', day: 'kraki.diag.day', bytes: 'kraki.diag.bytes', files: 'kraki.diag.files',
   lastSuccess: 'kraki.diag.lastSuccess', state: 'kraki.diag.uploadState',
 };
 const DAILY_BYTES = 20 * 1024 * 1024;
+/**
+ * Batch uploads attempted per UTC day: half the collector's 2048 files a
+ * device a day (it answers 429 to every later upload that day). Counts
+ * attempts, so retries and a lost counter still leave headroom (native).
+ */
+export const DAILY_UPLOADS = 1024;
+/** A batch that can still grow waits this long after the previous upload (native). */
+export const STEADY_UPLOAD_INTERVAL_MS = 60_000;
 const RAW_MAX = 48 * 1024;
+/** The collector's per-batch event limit. */
+const EVENTS_MAX = 1000;
 const enc = new TextEncoder();
 
 export function diagSigningText(method: string, path: string, device: string, timestamp: string, id: string, digestHex: string): string {
@@ -77,6 +87,15 @@ export class DiagClient {
   private foreground = true;
   private nextUpload = 0;
   private nextConfig = 0;
+  /** Start of the last batch upload attempt. */
+  private lastUpload = 0;
+  /**
+   * The newest spool segment, never attempted, with its events: later flushes
+   * are merged into it until it is full, so a trickle of events (and a
+   * backlog) uploads as few full batches (native DiagSpool.compact).
+   */
+  private tail: { name: string; batchId: string; events: DiagEvent[] } | null = null;
+  private persisting: Promise<void> = Promise.resolve();
   private failures = 0;
   private configFailures = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -107,6 +126,7 @@ export class DiagClient {
     const realm = await sha256Hex(enc.encode(`${base}\n${device}`));
     if (this.realm && this.realm !== realm) {
       this.generation += 1;
+      this.tail = null;
       await this.spool?.clear();
       this.deps.recorder.drain();
       this.deps.storage.removeItem(KEY.lastSuccess);
@@ -118,6 +138,7 @@ export class DiagClient {
     this.remoteEnabled = false;
     // Never send a previous account/relay's spool to this one.
     await this.deps.store.clearExcept(realm);
+    this.tail = null;
     this.spool = new DiagSpool(realm, this.deps.store);
     await this.spool.load();
     if (!this.localEnabled) await this.spool.clear();
@@ -174,11 +195,28 @@ export class DiagClient {
     const today = new Date(this.now()).toISOString().slice(0, 10);
     let day = this.deps.storage.getItem(KEY.day) ?? '';
     let bytes = Number(this.deps.storage.getItem(KEY.bytes) ?? 0) || 0;
-    if (day !== today) { day = today; bytes = 0; }
+    let files = Number(this.deps.storage.getItem(KEY.files) ?? 0) || 0;
+    if (day !== today) { day = today; bytes = 0; files = 0; }
+    if (files >= DAILY_UPLOADS) {
+      // Unsent batches stay in the spool until the next UTC day.
+      this.nextUpload = this.now() + 300_000;
+      this.deps.storage.setItem(KEY.state, 'daily_limit');
+      return;
+    }
+    // A batch that can still grow waits for the steady interval; full ones
+    // (catch-up) go at the 5 s tick.
+    if (segment.name === this.tail?.name && this.now() < this.lastUpload + STEADY_UPLOAD_INTERVAL_MS) {
+      this.nextUpload = this.lastUpload + STEADY_UPLOAD_INTERVAL_MS;
+      return;
+    }
     if (bytes + segment.bytes > DAILY_BYTES) return;
     // Count attempted uploads across relaunches, not only successes.
     this.deps.storage.setItem(KEY.day, day);
     this.deps.storage.setItem(KEY.bytes, String(bytes + segment.bytes));
+    this.deps.storage.setItem(KEY.files, String(files + 1));
+    // Attempted: identical bytes from now on.
+    if (segment.name === this.tail?.name) this.tail = null;
+    this.lastUpload = this.now();
     const id = segment.name.split('_')[1]!;
     const status = await this.send('batch', segment.data, id);
     if (status === null) return; // superseded
@@ -202,23 +240,52 @@ export class DiagClient {
     if (!this.localEnabled || !this.spool) return; // keep bounded pre-auth records in memory
     const { events, dropped } = this.deps.recorder.drain();
     if (dropped > 0) this.deps.recorder.record('diag.health', undefined, { dropped });
-    if (events.length) await this.persist(events, this.spool);
+    if (!events.length) return;
+    // One at a time, in order: each merges into the tail the previous one left.
+    const spool = this.spool;
+    this.persisting = this.persisting.then(() => this.persist(events, spool));
+    await this.persisting;
+  }
+
+  private async encode(batchId: string, events: DiagEvent[]): Promise<Uint8Array | null> {
+    if (events.length > EVENTS_MAX) return null;
+    const batch = { schema: 1, batchId, processId: this.deps.recorder.processId, platform: this.deps.platform,
+      version: this.deps.version, build: this.deps.build, events };
+    const raw = enc.encode(JSON.stringify(batch));
+    if (raw.byteLength > RAW_MAX) return null;
+    const zipped = await this.zip(raw);
+    return zipped.byteLength > BATCH_MAX_BYTES ? null : zipped;
   }
 
   private async persist(events: DiagEvent[], spool: DiagSpool): Promise<void> {
-    const batchId = crypto.randomUUID();
-    const batch = { schema: 1, batchId, processId: this.deps.recorder.processId, platform: this.deps.platform,
-      version: this.deps.version, build: this.deps.build, events };
     try {
-      const raw = enc.encode(JSON.stringify(batch));
-      const zipped = await this.zip(raw);
-      if (raw.byteLength > RAW_MAX || zipped.byteLength > BATCH_MAX_BYTES) {
-        if (events.length <= 1) return;
-        const mid = Math.floor(events.length / 2);
-        await this.persist(events.slice(0, mid), spool);
-        await this.persist(events.slice(mid), spool);
-      } else await spool.append(zipped, batchId, this.now());
+      const tail = this.tail;
+      if (tail && spool.last?.name === tail.name) {
+        const merged = [...tail.events, ...events];
+        const zipped = await this.encode(tail.batchId, merged);
+        // Synchronous check and update: an upload that already took the tail
+        // (this.tail cleared) keeps its bytes.
+        const written = zipped && this.tail === tail ? spool.replaceLast(tail.name, zipped) : null;
+        if (written) { tail.events = merged; await written; return; }
+      }
+      this.tail = null; // full (or gone): later events start a new batch
+      await this.append(events, spool);
     } catch { /* diagnostics must never break normal functionality */ }
+  }
+
+  private async append(events: DiagEvent[], spool: DiagSpool): Promise<void> {
+    const batchId = crypto.randomUUID();
+    const zipped = await this.encode(batchId, events);
+    if (!zipped) {
+      if (events.length <= 1) return;
+      const mid = Math.floor(events.length / 2);
+      await this.append(events.slice(0, mid), spool);
+      await this.append(events.slice(mid), spool);
+      return;
+    }
+    await spool.append(zipped, batchId, this.now());
+    const last = spool.last;
+    this.tail = last?.name.endsWith(`_${batchId}`) ? { name: last.name, batchId, events } : null;
   }
 
   private async sendConfig(): Promise<void> {

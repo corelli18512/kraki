@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiagRecorder } from './recorder';
 
-const { recorders, power } = vi.hoisted(() => ({ recorders: [] as DiagRecorder[], power: { handler: null as ((event: 'suspend' | 'resume') => void) | null } }));
+const { recorders, power, flushes } = vi.hoisted(() => ({ recorders: [] as DiagRecorder[], power: { handler: null as ((event: 'suspend' | 'resume') => void) | null }, flushes: { count: 0 } }));
 vi.mock('../desktop', () => ({ desktop: { onPower: (handler: (event: 'suspend' | 'resume') => void) => { power.handler = handler; return () => {}; } } }));
 vi.mock('./client', async (importOriginal) => ({
   ...await importOriginal<typeof import('./client')>(),
@@ -9,7 +9,7 @@ vi.mock('./client', async (importOriginal) => ({
     enabled = true;
     constructor(private options: { recorder: DiagRecorder }) { recorders.push(options.recorder); }
     start() {}
-    async flush() {}
+    async flush() { flushes.count += 1; }
     async configure() { this.options.recorder.setEnabled(this.enabled); }
     logout() { this.options.recorder.setEnabled(false); this.options.recorder.drain(); }
     setForeground() {}
@@ -94,6 +94,14 @@ describe('Diag experience summary wiring', () => {
     const feed = () => observed({ getEntries: () => [{ startTime: performance.now() + 1, duration: 60 }] } as PerformanceObserverEntryList, {} as PerformanceObserver);
     feed(); d.phase('background'); feed();
     expect(recorder.drain().events.filter((e) => e.ev === 'ui.busy').map((e) => e.d)).toEqual([{ durationMs: 60 }]);
+  });
+  it('ui.busy waits for the 5 s worker tick; important events are still written within 250 ms', () => {
+    const { d } = harness();
+    vi.advanceTimersByTime(300); flushes.count = 0;
+    for (let n = 0; n < 6; n++) { d.record('ui.busy', undefined, { durationMs: 80 }); vi.advanceTimersByTime(300); }
+    expect(flushes.count).toBe(0);
+    d.record('cmd.input', 'private-session', { clientId: 'c1', textLength: 3 }); vi.advanceTimersByTime(300);
+    expect(flushes.count).toBe(1);
   });
   it('closes open replies when backgrounded or inactive, not when active', () => {
     const { d, recorder } = harness();
