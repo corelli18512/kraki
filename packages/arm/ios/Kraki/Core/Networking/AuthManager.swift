@@ -135,6 +135,9 @@ final class AuthManager {
     private var storedDeviceSignInAbandoned = false
     /// The last `auth` sent was the stored device's challenge.
     private var sentStoredDeviceChallenge = false
+    /// A token sign-in in this process registered the stored identity
+    /// (`auth_ok`): this process's reconnects can use its challenge.
+    private var tokenSignInRegisteredStoredIdentity = false
     /// `method` of the last `auth` sent.
     private var sentAuthMethod: String?
     #if DEBUG
@@ -282,6 +285,7 @@ final class AuthManager {
         }
 
         #if os(macOS)
+        resumeStoredDeviceSignInAfterTokenSignIn()
         // Never a challenge with process-local keys: the relay knows the
         // stored ones, so it would only fail.
         if signsInWithStoredDevice, !keychain.usingStoredIdentity {
@@ -644,6 +648,7 @@ final class AuthManager {
         cliTokenSignInDate = nil
         signsInWithStoredDevice = false
         sentStoredDeviceChallenge = false
+        tokenSignInRegisteredStoredIdentity = false
         registeredCLISignIn = nil
         #endif
         #if DEBUG
@@ -956,9 +961,27 @@ extension AuthManager {
             let loadedFrom = cliTokenSignInDate
             let current = loadedFrom != nil && Self.cliSignInDate() == loadedFrom
             registeredCLISignIn = current && keychain.usingStoredIdentity ? loadedFrom : nil
+            tokenSignInRegisteredStoredIdentity = registeredCLISignIn != nil
         default:
             registeredCLISignIn = nil
+            tokenSignInRegisteredStoredIdentity = false
         }
+    }
+
+    /// A reconnect in a process that signed in with the CLI token (wake from
+    /// sleep, network change): once that sign-in registered the stored
+    /// identity, the stored device's challenge, as at the next launch, with
+    /// the same quiet fallback to the token. Not with process-local keys,
+    /// after a refused challenge, after Sign Out or pairing / OAuth, or once
+    /// the local Kraki saved a newer sign-in (`kraki connect`, maybe another
+    /// account). Reads no Keychain item: the keys are already in memory.
+    private func resumeStoredDeviceSignInAfterTokenSignIn() {
+        guard !signsInWithStoredDevice, tokenSignInRegisteredStoredIdentity, !storedDeviceSignInAbandoned,
+              !usesEphemeralOpenAuth, pendingRegionDeviceId == nil, storedDeviceId != nil, pairingToken == nil,
+              cliGitHubToken != nil, keychain.usingStoredIdentity,
+              let registered = registeredCLISignIn, Self.cliSignInDate() == registered else { return }
+        KLog.diag("auth: reconnecting with the stored device this process registered (CLI login kept for recovery)")
+        signsInWithStoredDevice = true
     }
 
     /// Choose the stored-device challenge for this launch when: a device is
