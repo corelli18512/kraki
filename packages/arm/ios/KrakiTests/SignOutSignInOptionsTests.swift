@@ -145,7 +145,34 @@ final class SignOutSignInOptionsTests: XCTestCase {
         wait("Sign in with GitHub is on the Welcome screen") { !tree.nodes(identifier: identifier).isEmpty }
     }
 
+    /// What the Welcome screen does when it appears, without a window.
+    func testSignedOutWelcomeAsksTheRelayForItsSignInOptions() throws {
+        try signIn()
+        app.logout()
+        XCTAssertNil(app.githubClientId)
+
+        app.requestSignInOptionsIfNeeded()
+        wait("the relay is asked for its sign-in options again") { app.githubClientId == SignInOptionsRelay.githubClientId }
+        XCTAssertEqual(relay.authInfoRequests, 1)
+        XCTAssertEqual(app.connectionStatus, .awaitingLogin)
+        XCTAssertFalse(app.hasStoredCredentials)
+    }
+
+    /// A pairing started from the Welcome screen owns the connection.
+    func testNoSignInOptionsRequestWhileAPairingIsInFlight() throws {
+        try signIn()
+        app.logout()
+        app.pairingInFlightSince = Date()
+        app.requestSignInOptionsIfNeeded()
+        XCTAssertEqual(app.wsClient?.state, .disconnected)
+        app.pairingInFlightSince = nil
+        app.hasStoredCredentials = true
+        app.requestSignInOptionsIfNeeded()
+        XCTAssertEqual(app.wsClient?.state, .disconnected)
+    }
+
     func testLogOutKeepsGitHubSignInOnTheWelcomeScreen() throws {
+        try requireForegroundUITests()
         try signIn()
         let asked = relay.authInfoRequests
 
@@ -158,6 +185,7 @@ final class SignOutSignInOptionsTests: XCTestCase {
     }
 
     func testDeletingTheAccountKeepsGitHubSignInOnTheWelcomeScreen() throws {
+        try requireForegroundUITests()
         try signIn()
 
         app.requestAccountDeletion()
