@@ -79,13 +79,39 @@ export function isClaudeLoggedOut(info: unknown): boolean {
   return !a.email && !a.apiKeySource && (!a.tokenSource || a.tokenSource === 'none');
 }
 
-/** Map an SDK model alias (`opus`, `opus[1m]`, …) to its ANTHROPIC_* override key. */
+/** Map an SDK model alias (`opus`, `opus[1m]`, …) to its ANTHROPIC_* override key.
+ *  `default` has none: in Claude Code it means "the account's recommended
+ *  model" and clears ANTHROPIC_MODEL / settings `model` (see claudeConfiguredModel). */
 export function aliasEnvKey(alias: string): string | undefined {
   const base = alias.replace(/\[[^\]]*\]$/, '');
   return ({
-    default: 'ANTHROPIC_MODEL',
     opus: 'ANTHROPIC_DEFAULT_OPUS_MODEL',
     sonnet: 'ANTHROPIC_DEFAULT_SONNET_MODEL',
     haiku: 'ANTHROPIC_DEFAULT_HAIKU_MODEL',
   } as Record<string, string>)[base];
+}
+
+/** The model an alias stands for, the way Claude Code resolves it
+ *  (`opus` → ANTHROPIC_DEFAULT_OPUS_MODEL when set); other ids unchanged. */
+export function resolveClaudeAlias(model: string, env: Record<string, string | undefined>): string {
+  const key = aliasEnvKey(model);
+  return (key && env[key]) || model;
+}
+
+/** The main model the user's own Claude Code starts with when nobody passes
+ *  `--model`: ANTHROPIC_MODEL (process env or settings.json `env`), else the
+ *  user settings.json `model`. Undefined = Claude Code's account default.
+ *  Project settings are per folder; Claude Code applies them itself because
+ *  Kraki passes no model for this choice. */
+export function claudeConfiguredModel(env: Record<string, string | undefined>, configDir: string): string | undefined {
+  const fromEnv = env.ANTHROPIC_MODEL?.trim();
+  if (fromEnv) return fromEnv;
+  const settingsPath = join(configDir, 'settings.json');
+  if (!existsSync(settingsPath)) return undefined;
+  try {
+    const model = (JSON.parse(readFileSync(settingsPath, 'utf8')) as { model?: unknown }).model;
+    return typeof model === 'string' && model.trim() ? model.trim() : undefined;
+  } catch {
+    return undefined; // loadClaudeSettingsEnv already warns about a malformed file
+  }
 }
