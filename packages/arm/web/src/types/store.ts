@@ -178,7 +178,9 @@ export interface AppActions {
   setSessions: (sessions: WebSessionSummary[]) => void;
   upsertSession: (session: WebSessionSummary) => void;
   removeSession: (sessionId: string) => void;
-  setDevices: (devices: DeviceSummary[]) => void;
+  /** `greetingStandsFor`: a computer that greeted this app on a local link
+   *  that stays up across this new Head connection (it will not greet again). */
+  setDevices: (devices: DeviceSummary[], options?: { greetingStandsFor?: string }) => void;
   upsertDevice: (device: DeviceSummary) => void;
   removeDevice: (deviceId: string) => void;
   /** `device_renamed`: new name to show (+ the device's own name while a

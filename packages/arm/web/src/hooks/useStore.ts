@@ -382,7 +382,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
   // A computer we knew that is missing from the list was removed from the
   // account while this app was away: its sessions go too (K-317).
   // The relay's list (auth_ok) also makes presence known (`presenceKnown`).
-  setDevices: (devices) => {
+  setDevices: (devices, options) => {
     const listed = new Set(devices.map((d) => d.id));
     const removed = [...get().devices.keys()].filter((id) => !listed.has(id));
     for (const id of removed) forgetDeviceSessions(get, set, id);
@@ -392,6 +392,13 @@ export const useStore = create<Store>()(persist((set, get) => ({
       // Every online computer in a fresh list is amber until its greeting
       // lands on this connection (Swift DeviceStore.setDevices).
       const pendingGreetingIds = new Set(devices.filter(awaitsGreeting).map((d) => d.id));
+      // This PC's own Tentacle on a local link that stayed up while the Head
+      // connection was replaced greets once per link, not per Head connection:
+      // if it already greeted (online, not pending) it stays green.
+      const stands = options?.greetingStandsFor;
+      if (stands && state.devices.get(stands)?.online && !state.pendingGreetingIds.has(stands)) {
+        pendingGreetingIds.delete(stands);
+      }
       return { devices: new Map(devices.map((d) => [d.id, d])), sessions, presenceKnown: true, pendingGreetingIds };
     });
   },

@@ -214,6 +214,46 @@ describe('KrakiWSClient', () => {
       expect(state.devices.size).toBe(1);
     });
 
+    it('this PC\'s Tentacle that greeted on a local link still up stays green after a new Head sign-in (2026-12-02)', async () => {
+      localStorage.setItem('kraki_device', JSON.stringify({ relay: 'ws://localhost:9999', deviceId: 'dev_test' }));
+      const client = new KrakiWSClient('ws://localhost:9999');
+      client.connect();
+      await vi.waitFor(() => expect(lastWsInstance.sentMessages.length).toBeGreaterThan(0));
+      const devices = [
+        { id: 'this-pc', name: 'This PC', role: 'tentacle', online: true },
+        { id: 'box', name: 'Build Box', role: 'tentacle', online: true },
+      ];
+      lastWsInstance._receive({ type: 'auth_ok', deviceId: 'dev-web-123', devices });
+      expect([...useStore.getState().pendingGreetingIds].sort()).toEqual(['box', 'this-pc']);
+      // This PC's Tentacle links up and greets on the link; Build Box greets through the Head.
+      const internals = client as unknown as { localLink: { linkedTentacleId: string | null; isLinked: (id?: string | null) => boolean } | null };
+      internals.localLink = { linkedTentacleId: 'this-pc', isLinked: (id) => id === 'this-pc', stop: () => {}, start: () => {}, poke: () => {} } as never;
+      for (const deviceId of ['this-pc', 'box']) {
+        receiveInner({ type: 'device_greeting', deviceId, seq: 1, timestamp: '', payload: { agents: [], features: ['idempotent_input'] } });
+      }
+      expect(useStore.getState().pendingGreetingIds.size).toBe(0);
+      // The Head connection is replaced; the link stays up, so This PC's
+      // Tentacle sends no new greeting (a linked app's device_joined changes nothing for it).
+      lastWsInstance._receive({ type: 'auth_ok', deviceId: 'dev-web-123', devices });
+      expect([...useStore.getState().pendingGreetingIds]).toEqual(['box']);
+      // Link down: the next sign-in waits for a greeting again.
+      internals.localLink = { linkedTentacleId: null, isLinked: () => false, stop: () => {}, start: () => {}, poke: () => {} } as never;
+      lastWsInstance._receive({ type: 'auth_ok', deviceId: 'dev-web-123', devices });
+      expect([...useStore.getState().pendingGreetingIds].sort()).toEqual(['box', 'this-pc']);
+      client.disconnect();
+    });
+
+    it('a Tentacle on the local link that never greeted in this run stays amber after sign-in', async () => {
+      localStorage.setItem('kraki_device', JSON.stringify({ relay: 'ws://localhost:9999', deviceId: 'dev_test' }));
+      const client = new KrakiWSClient('ws://localhost:9999');
+      client.connect();
+      await vi.waitFor(() => expect(lastWsInstance.sentMessages.length).toBeGreaterThan(0));
+      (client as unknown as { localLink: unknown }).localLink = { linkedTentacleId: 'this-pc', isLinked: (id?: string | null) => id === 'this-pc', stop: () => {}, start: () => {}, poke: () => {} };
+      lastWsInstance._receive({ type: 'auth_ok', deviceId: 'dev-web-123', devices: [{ id: 'this-pc', name: 'This PC', role: 'tentacle', online: true }] });
+      expect([...useStore.getState().pendingGreetingIds]).toEqual(['this-pc']);
+      client.disconnect();
+    });
+
     it('K-032: a browser tab tells the Head whether the user is looking at it', async () => {
       const visibility = () => lastWsInstance.sentMessages.map((m) => JSON.parse(m)).filter((m) => m.type === 'app_visibility');
       let hidden = false;

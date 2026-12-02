@@ -427,7 +427,14 @@ extension AppState {
         // A computer removed from the account while this app was away: the
         // relay's list no longer has it, so its cached sessions go too (K-317).
         let removedDeviceIds = Set(deviceStore.devices.keys).subtracting(devices.map(\.id))
+        #if os(macOS)
+        // This Mac's own Tentacle serves it on the local link and greeted it
+        // there; a new Head connection while the link stays up brings no new
+        // greeting, so its sessions would stay amber (2026-12-02).
+        deviceStore.setDevices(devices, greetingStandsFor: localLink?.linkedTentacleId)
+        #else
         deviceStore.setDevices(devices)
+        #endif
         for id in removedDeviceIds { forgetSessions(onDevice: id) }
         // A device renamed while this app was away: its sessions follow.
         for device in devices { sessionStore.relabelSessions(deviceId: device.id, deviceName: device.name) }
