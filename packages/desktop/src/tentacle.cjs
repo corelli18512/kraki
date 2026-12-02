@@ -190,6 +190,9 @@ class BuiltInKraki {
       version: status?.version ?? null,
       configured: !!config,
       signedIn: existsSync(path.join(home, 'github-token')),
+      // How the built-in Kraki signs in (`github_token`, `apikey`, `open`):
+      // the window explains when it cannot use that sign-in.
+      authMethod: config?.authMethod ?? null,
       deviceName: config?.device?.name ?? os.hostname(),
       deviceId: config?.device?.id ?? null,
       relay: config?.relay ?? null,
@@ -203,16 +206,22 @@ class BuiltInKraki {
     };
   }
 
-  /** Credentials the app itself signs in with (same account as the daemon). */
+  /**
+   * Credentials the app itself signs in with: always the built-in Kraki's
+   * own, so the window is the same account as the daemon. `method` is how
+   * the token is sent (`github_token`, or `apikey` for a relay that signs
+   * in with an API key, which the daemon keeps in channel.key).
+   */
   credentials() {
     const home = krakiHome();
     const config = readJson(path.join(home, 'config.json'));
-    let token = null;
-    try { token = readFileSync(path.join(home, 'github-token'), 'utf8').trim() || null; } catch { /* none */ }
     if (!config?.relay) return null;
     // A self-hosted relay without accounts (`--auth open`) needs no token.
-    if (config.authMethod === 'open') return { relay: config.relay, token: null };
-    return token ? { relay: config.relay, token } : null;
+    if (config.authMethod === 'open') return { relay: config.relay, token: null, method: 'open' };
+    const file = config.authMethod === 'apikey' ? 'channel.key' : 'github-token';
+    const token = readFileSafe(path.join(home, file)) || null;
+    if (!token) return null;
+    return { relay: config.relay, token, method: config.authMethod === 'apikey' ? 'apikey' : 'github_token' };
   }
 
   /** A pairing link for a phone (`kraki connect --json`), as Kraki for Mac does. */

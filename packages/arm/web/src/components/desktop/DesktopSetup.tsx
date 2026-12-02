@@ -9,6 +9,9 @@
  *   signIn      Step 2 — GitHub sign-in in a window of the app
  *               (`kraki setup --json --oauth`)
  *   background  run the built-in Kraki now and at every login
+ *   done        connect with the built-in Kraki's sign-in; when the window
+ *               cannot use it, or connecting takes too long, say why
+ *               (with Copy Diagnostics) instead of "Connecting…" forever
  *
  * Every step derives from live state (config, owner, daemon), so reopening
  * the app resumes at the right place.
@@ -17,8 +20,10 @@ import { useTranslation } from 'react-i18next';
 import { t as translate } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KrakiLogo } from '../KrakiLogo';
-import { isDesktopCredentialsRefused, isDesktopSignedOut, setDesktopCredentialsRefused, setDesktopSignedOut, type BuiltInBridge, type BuiltInState, type SetupEvent } from '../../lib/desktop';
+import { desktop, desktopCredentials, isDesktopCredentialsRefused, isDesktopSignedOut, setDesktopCredentialsRefused, setDesktopSignedOut, type BuiltInBridge, type BuiltInState, type SetupEvent } from '../../lib/desktop';
 import { wsClient } from '../../lib/ws-client';
+import { copyText } from '../../lib/clipboard';
+import { getStore } from '../../lib/store-adapter';
 import { AgentsPanel, useAgentsCheck } from './AgentsPanel';
 import { AccountDeletedNotice } from '../layout/DeleteAccount';
 import './desktop-setup.css';
@@ -81,13 +86,20 @@ export function DesktopSetup({ builtIn }: { builtIn: BuiltInBridge }) {
 
   const step = setupStep(state, role, owner, moved === '1', signInAgain);
 
+  // The built-in Kraki is set up, but its sign-in is none the window can
+  // use (QA f1 #2: none saved where the app reads it). Rechecked on every
+  // state change, so a sign-in made in a terminal connects by itself.
+  const [noAppSignIn, setNoAppSignIn] = useState(false);
+  const [connectAttempt, setConnectAttempt] = useState(0);
   const connected = useRef(false);
   useEffect(() => {
     if (step !== 'done' || connected.current) return;
+    if (!wsClient.connectWithDesktopCredentials()) { setNoAppSignIn(true); return; }
     connected.current = true;
     triedCredentials = true;
-    wsClient.connectWithDesktopCredentials();
-  }, [step]);
+    setNoAppSignIn(false);
+  }, [step, state, connectAttempt]);
+  const reconnect = useCallback(() => { connected.current = false; setConnectAttempt((n) => n + 1); }, []);
 
   if (!introDone) {
     return <Intro onFinished={() => { localStorage.setItem(INTRO_KEY, '1'); setIntroDone(true); }} />;
@@ -133,7 +145,21 @@ export function DesktopSetup({ builtIn }: { builtIn: BuiltInBridge }) {
             />
           )}
           {step === 'background' && <BackgroundStep builtIn={builtIn} onStarted={refresh} />}
-          {step === 'done' && <Progress label={t('setup.connecting')} />}
+          {step === 'done' && (noAppSignIn
+            ? (
+              <SignInStep
+                builtIn={builtIn}
+                again="unusable"
+                state={state}
+                onDone={() => {
+                  // The built-in Kraki now has a sign-in the window can use:
+                  // restart it so it signs in with the same one (one account
+                  // for this PC and this window), then connect.
+                  void (state?.owned && state.running ? builtIn.restart() : Promise.resolve()).finally(() => { void refresh(); reconnect(); });
+                }}
+              />
+            )
+            : <ConnectingStep key={connectAttempt} builtIn={builtIn} state={state} onRetry={reconnect} />)}
         </div>
       </div>
     </div>
@@ -194,6 +220,71 @@ function StepCard({ step, title, detail, children }: { step?: string | null; tit
 
 function Progress({ label }: { label: string }) {
   return <div className="ds-progress"><span className="ds-spinner" />{label}</div>;
+}
+
+/** How long "Connecting…" may show before the window says it is stuck. */
+export const CONNECT_TIMEOUT_MS = 20_000;
+
+/** What the window is waiting for, for Copy Diagnostics (English, no
+ *  secrets: never the token, only which sign-in exists). */
+export function setupDiagnostics(state: BuiltInState | null, waitingFor: 'appSignIn' | 'connection'): string {
+  const creds = desktopCredentials();
+  const store = getStore();
+  const host = (url: string | null | undefined) => {
+    try { return url ? new URL(url).host : '—'; } catch { return '—'; }
+  };
+  const yes = (v: boolean | undefined) => (v ? 'yes' : 'no');
+  return [
+    `Kraki Windows: ${desktop?.version || '—'}`,
+    `Background service: ${state?.version ?? '—'}`,
+    `Waiting for: ${waitingFor === 'appSignIn' ? 'a sign-in this window can use' : 'the relay connection'}`,
+    `Built-in Kraki: configured ${yes(state?.configured)}, owned ${yes(state?.owned)}, running ${yes(state?.running)}, relay ${state?.relayState ?? '—'}`,
+    `Built-in Kraki sign-in: ${state?.authMethod ?? 'unknown'}${state?.signedIn ? ' (GitHub token saved)' : ''}`,
+    `Window sign-in: ${creds ? creds.method ?? 'github_token' : 'none'}`,
+    `Relay: ${host(state?.relay)}`,
+    `Connection: ${store.status}${store.lastError ? ` (${store.lastError})` : ''}`,
+    `Device ID: ${state?.deviceId ?? '—'}`,
+  ].join('\n');
+}
+
+function CopyDiagnostics({ state, waitingFor }: { state: BuiltInState | null; waitingFor: 'appSignIn' | 'connection' }) {
+  const { t } = useTranslation('desktop');
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="ds-link"
+        data-testid="desktop-copy-diagnostics"
+        onClick={() => { void copyText(setupDiagnostics(state, waitingFor)).then(() => setResult('copied'), () => setResult('failed')); }}
+      >
+        {result === 'copied' ? t('setup.diagnosticsCopied') : t('setup.copyDiagnostics')}
+      </button>
+      {result === 'failed' && <div className="ds-warning">{t('setup.copyDiagnosticsFailed')}</div>}
+    </>
+  );
+}
+
+/** "Connecting…", and after CONNECT_TIMEOUT_MS why it may be stuck. */
+function ConnectingStep({ builtIn, state, onRetry }: { builtIn: BuiltInBridge; state: BuiltInState | null; onRetry: () => void }) {
+  const { t } = useTranslation('desktop');
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setTimedOut(true), CONNECT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!timedOut) return <Progress label={t('setup.connecting')} />;
+  return (
+    <StepCard title={t('setup.stillConnecting')} detail={t('setup.stillConnectingDetail')}>
+      <div className="ds-actions" data-testid="desktop-connect-timeout">
+        <div className="ds-row">
+          <button type="button" className="ds-button ds-button-primary" onClick={onRetry}>{t('setup.tryAgain')}</button>
+          <button type="button" className="ds-button" onClick={() => builtIn.openLogs()}>{t('setup.showLogs')}</button>
+        </div>
+        <CopyDiagnostics state={state} waitingFor="connection" />
+      </div>
+    </StepCard>
+  );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -260,7 +351,12 @@ export function signInErrorText(code: string | undefined): string {
   return translate((code && SIGN_IN_ERRORS[code]) || 'setup.signInFailed', { ns: 'desktop' });
 }
 
-function SignInStep({ builtIn, again, onDone }: { builtIn: BuiltInBridge; again: 'expired' | 'signedOut' | null; onDone: () => void }) {
+/** `again`: signing in again after an expired / signed-out sign-in, or
+ *  'unusable' — the built-in Kraki is signed in, but not in a way this
+ *  window can use (`state` says how, for the text and diagnostics). */
+function SignInStep({ builtIn, again, state, onDone }: {
+  builtIn: BuiltInBridge; again: 'expired' | 'signedOut' | 'unusable' | null; state?: BuiltInState | null; onDone: () => void;
+}) {
   const { t } = useTranslation('desktop');
   const forceLogin = again !== null;
   const [phase, setPhase] = useState<SignInPhase>({ kind: 'idle' });
@@ -328,23 +424,27 @@ function SignInStep({ builtIn, again, onDone }: { builtIn: BuiltInBridge; again:
       </StepCard>
     );
   }
+  const unusableDetail = state?.authMethod === 'github_token' || !state?.authMethod
+    ? t('setup.appSignInMissing')
+    : t('setup.appSignInUnusable', { method: state.authMethod });
   return (
     <StepCard
       step={again ? null : t('setup.stepTwo')}
-      title={again === 'expired' ? t('setup.signInAgain') : t('setup.signIn')}
+      title={again === 'expired' ? t('setup.signInAgain') : again === 'unusable' ? t('setup.appSignInTitle') : t('setup.signIn')}
       detail={again === 'expired'
         ? t('setup.expired')
-        : t('setup.signInDetail')}
+        : again === 'unusable' ? unusableDetail : t('setup.signInDetail')}
     >
       <div className="ds-actions">
         <button type="button" className="ds-github" onClick={() => start()} data-testid="desktop-setup-signin">
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" /></svg>
           {t('setup.github')}
         </button>
-        {phase.kind === 'failed' && <>
-          <div className="ds-warning">{signInErrorText(phase.code)}</div>
-          <button type="button" className="ds-link" onClick={() => start(true)}>{t('setup.useCode')}</button>
-        </>}
+        {phase.kind === 'failed' && <div className="ds-warning">{signInErrorText(phase.code)}</div>}
+        {/* From the start, not only after a failed attempt (QA f1 #3): for
+            when the sign-in window cannot be used on this PC. */}
+        <button type="button" className="ds-link" onClick={() => start(true)} data-testid="desktop-setup-use-code">{t('setup.useCode')}</button>
+        {again === 'unusable' && <CopyDiagnostics state={state ?? null} waitingFor="appSignIn" />}
       </div>
     </StepCard>
   );

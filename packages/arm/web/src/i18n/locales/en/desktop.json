@@ -50,7 +50,15 @@
     "signInExpired": "The GitHub code expired. Try again.",
     "signInCancelled": "GitHub sign-in was cancelled.",
     "signInUnverified": "GitHub sign-in could not be verified. Try again.",
-    "signInUnavailable": "Browser sign-in is not available yet."
+    "signInUnavailable": "Browser sign-in is not available yet.",
+    "appSignInTitle": "Sign in to use this window",
+    "appSignInMissing": "Kraki on this PC is set up, but its GitHub sign-in isn't saved on this PC, so this window can't sign in with it. Sign in with GitHub to use this window too.",
+    "appSignInUnusable": "Kraki on this PC signs in with a method this window can't use ({{method}}). Sign in with GitHub to use this window too.",
+    "stillConnecting": "Still connecting",
+    "stillConnectingDetail": "This window hasn't reached your account yet. Check your network connection, then try again. If it keeps happening, copy the diagnostics into a bug report.",
+    "copyDiagnostics": "Copy Diagnostics",
+    "diagnosticsCopied": "Diagnostics copied",
+    "copyDiagnosticsFailed": "Couldn’t copy diagnostics."
   },
   "thisPC": {
     "agentsTitle": "Coding Agents on This PC",
