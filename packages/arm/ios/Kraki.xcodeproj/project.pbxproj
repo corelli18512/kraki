@@ -2635,6 +2635,7 @@
 				6919475AB58CCB18DFE3DE80 /* Resources */,
 				435E9F3651F22CF343D9C9F3 /* Frameworks */,
 				F69320AE6CB3867A2FDF0047 /* Embed built-in tentacle */,
+				2D1DE5B42075619787C6D122 /* Ship Simplified Chinese as zh-Hant */,
 			);
 			buildRules = (
 			);
@@ -2678,6 +2679,7 @@
 				C947B40F36B1554D8BFB6EB1 /* Sources */,
 				79F45C25E5CD2662B37663BF /* Resources */,
 				99FA2AE8802A100E327D4F39 /* Frameworks */,
+				30114156835632DF093C58C9 /* Ship Simplified Chinese as zh-Hant */,
 			);
 			buildRules = (
 			);
@@ -2718,6 +2720,7 @@
 				91754CF4F3CAE716C90DCCE5 /* Resources */,
 				E8FA74518FF1D09D8538E423 /* Frameworks */,
 				834918619DC3D7DB6C56EF43 /* Embed Foundation Extensions */,
+				8FD737DE5EFF11FCB2F984D8 /* Ship Simplified Chinese as zh-Hant */,
 			);
 			buildRules = (
 			);
@@ -2843,6 +2846,69 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		2D1DE5B42075619787C6D122 /* Ship Simplified Chinese as zh-Hant */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hans.lproj",
+			);
+			name = "Ship Simplified Chinese as zh-Hant";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "resources=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nrm -rf \"$resources/zh-Hant.lproj\"\ncp -R \"$resources/zh-Hans.lproj\" \"$resources/zh-Hant.lproj\"\n";
+		};
+		30114156835632DF093C58C9 /* Ship Simplified Chinese as zh-Hant */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hans.lproj",
+			);
+			name = "Ship Simplified Chinese as zh-Hant";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "resources=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nrm -rf \"$resources/zh-Hant.lproj\"\ncp -R \"$resources/zh-Hans.lproj\" \"$resources/zh-Hant.lproj\"\n";
+		};
+		8FD737DE5EFF11FCB2F984D8 /* Ship Simplified Chinese as zh-Hant */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hans.lproj",
+			);
+			name = "Ship Simplified Chinese as zh-Hant";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "resources=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nrm -rf \"$resources/zh-Hant.lproj\"\ncp -R \"$resources/zh-Hans.lproj\" \"$resources/zh-Hant.lproj\"\n";
+		};
 		F69320AE6CB3867A2FDF0047 /* Embed built-in tentacle */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
