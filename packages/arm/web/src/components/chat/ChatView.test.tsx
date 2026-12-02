@@ -17,6 +17,7 @@ vi.mock('./ChatScroller', () => ({
   ChatScroller: ({ rows }: { rows: ChatRow[] }) => <>
     <div data-testid="live-rows">{rows.filter((r) => r.kind === 'live').length}</div>
     <div data-testid="live-text">{rows.find((r) => r.kind === 'live')?.card?.text}</div>
+    <div data-testid="live-action">{rows.find((r) => r.kind === 'live')?.card?.action?.type}</div>
     {rows.map((row) => row.kind === 'spine' && row.item.question?.outcome?.message
       ? <div key={row.key} data-testid="question-outcome">{row.item.question.outcome.message}</div> : null)}
   </>,
@@ -191,6 +192,113 @@ describe('ChatView pending question live-row visibility', () => {
     });
     render(<ChatView sessionId="s" topInset={56} />);
     expect(screen.getByTestId('live-rows')).toHaveTextContent('1');
+  });
+});
+
+// Owner report 2026-12-02 (pi): after answering a question, the agent's tool
+// step from before it asked appeared for an instant as a live row under the
+// answer, until the answer's echo opened the new card turn.
+describe('ChatView tool activity carried over from before an answer', () => {
+  const question = { type: 'agent_message', seq: 2, sessionId: 's', deviceId: 'd', timestamp: '',
+    payload: { content: '', question: { id: 'q', text: 'Which parity color?', choices: ['Amber', 'Teal'] } } };
+  const osascript = { type: 'tool_complete', payload: { toolName: 'bash', args: { command: 'osascript -e beep' } } };
+
+  /** The agent ran `action` (pi swallows its own `ask_user` step), then asked:
+   *  the question lands as the store lands it, keeping the action slot. */
+  function askAfter(action: unknown, text = '') {
+    useStore.setState({
+      sessions: new Map([['s', { id: 's', state: 'active', lastSeq: 1 } as never]]),
+      messages: new Map([['s', [{ type: 'user_message', seq: 1, sessionId: 's', deviceId: 'd', timestamp: '',
+        payload: { content: 'pick a color' } } as never]]]),
+      cards: new Map([['s', { text, action, closed: false } as never]]),
+      withdrawnQuestions: new Map(),
+    });
+    useStore.getState().appendMessage('s', question as never);
+    const session = useStore.getState().sessions.get('s')!;
+    useStore.getState().upsertSession({ ...session, lastSeq: 2 });
+  }
+  const answer = (text: string, state = 'sending') => ({ clientId: 'c1', sessionId: 's', text, answerTo: 'q', state, order: 1, createdAt: 0 });
+  function echo(text: string, extra: Record<string, unknown> = { answerTo: 'q' }) {
+    act(() => {
+      useStore.getState().appendMessage('s', { type: 'user_message', seq: 3, sessionId: 's', deviceId: 'd', timestamp: '',
+        payload: { content: text, clientId: 'c1', ...extra } } as never);
+      useOutbox.setState({ entries: [] });
+    });
+  }
+  afterEach(() => { cleanup(); useOutbox.setState({ entries: [] }); });
+
+  it.each([
+    ['a choice', 'Amber', 'sending'],
+    ['a typed answer', 'the teal one, but darker', 'sending'],
+    ['a choice whose echo is slow', 'Amber', 'unconfirmed'],
+  ])('%s never draws the step the agent ran before asking under the answer', (_kind, text, state) => {
+    askAfter(osascript);
+    render(<ChatView sessionId="s" topInset={56} />);
+    expect(screen.getByTestId('live-rows')).toHaveTextContent('0');
+    act(() => { useOutbox.setState({ entries: [answer(text, state) as never] }); });
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
+    echo(text);
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
+    // The agent's genuinely new step after the answer shows as usual.
+    act(() => { useStore.getState().setCardAction('s', { type: 'tool_start', payload: { toolName: 'read' } } as never); });
+    expect(screen.getByTestId('live-rows')).toHaveTextContent('1');
+    expect(screen.getByTestId('live-action')).toHaveTextContent('tool_start');
+  });
+
+  it.each([
+    { type: 'tool_start', payload: { toolName: 'read' } },
+    { type: 'tool_batch', payload: { running: 2 } },
+  ])('a $type still running beside the question stays in Steps until the echo opens the new turn', (running) => {
+    askAfter(running);
+    useOutbox.setState({ entries: [answer('Amber') as never] });
+    render(<ChatView sessionId="s" topInset={56} />);
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
+    // Its own next update before the echo is still activity from before the answer.
+    act(() => { useStore.getState().setCardAction('s', { type: 'tool_batch', payload: { running: 1 } } as never); });
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
+    echo('Amber');
+    act(() => { useStore.getState().setCardAction('s', { type: 'tool_batch', payload: { running: 1 } } as never); });
+    expect(screen.getByTestId('live-action')).toHaveTextContent('tool_batch');
+  });
+
+  it('keeps draft words and a waiting permission under a pending answer', () => {
+    askAfter(osascript);
+    useOutbox.setState({ entries: [answer('Amber') as never] });
+    render(<ChatView sessionId="s" topInset={56} />);
+    act(() => { useStore.getState().applyCardMessage('s', 'Checking the other file.'); });
+    expect(screen.getByTestId('live-text')).toHaveTextContent('Checking the other file.');
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
+    act(() => { useStore.getState().setCardAction('s', { type: 'permission', payload: { id: 'p', toolName: 'bash' } } as never); });
+    expect(screen.getByTestId('live-action')).toHaveTextContent('permission');
+  });
+
+  it('a withdrawn question does not hide the agent\'s new tools under an answer that crossed it', () => {
+    askAfter(osascript);
+    useOutbox.setState({ entries: [answer('Amber') as never] });
+    render(<ChatView sessionId="s" topInset={56} />);
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
+    act(() => {
+      useStore.getState().withdrawQuestion('s', 'q');
+      useStore.getState().setCardAction('s', { type: 'tool_start', payload: { toolName: 'read' } } as never);
+    });
+    expect(screen.getByTestId('live-action')).toHaveTextContent('tool_start');
+  });
+
+  it('a failed answer reopens the question, which keeps the step hidden', () => {
+    askAfter(osascript);
+    useOutbox.setState({ entries: [answer('Amber', 'failed') as never] });
+    render(<ChatView sessionId="s" topInset={56} />);
+    expect(screen.getByTestId('live-rows')).toHaveTextContent('0');
+  });
+
+  it('a plain message sent while the question is open does not draw the step either', () => {
+    askAfter(osascript);
+    useOutbox.setState({ entries: [{ ...answer('never mind, use blue'), answerTo: undefined } as never] });
+    render(<ChatView sessionId="s" topInset={56} />);
+    expect(screen.getByTestId('live-rows')).toHaveTextContent('0');
+    // Tentacle records it as the answer to the sole open question.
+    echo('never mind, use blue');
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
   });
 });
 

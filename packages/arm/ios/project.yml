@@ -275,6 +275,7 @@ targets:
       - path: KrakiTests/DeviceTrustUsabilityTests.swift
       - path: KrakiTests/E2EV2NodeVectors.swift
       - path: KrakiTests/SteerPlacementTests.swift
+      - path: KrakiTests/StaleToolUnderAnswerTests.swift
       - path: KrakiTests/ComposerAnswerImagesTests.swift
       - path: KrakiTests/BuildInfoTests.swift
       - path: KrakiTests/LocalizationTests.swift
