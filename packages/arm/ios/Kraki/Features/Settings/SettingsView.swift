@@ -8,6 +8,7 @@ import UserNotifications
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
     var storefront: StorefrontCountrySource = .live
+    @State private var storefrontCountryCode: String?
 
     @AppStorage("colorScheme") private var selectedScheme: AppColorScheme = .system
     @State private var pushToggle: Bool = false
@@ -30,6 +31,15 @@ struct SettingsView: View {
             if appState.user != nil {
                 DeleteAccountSection()
             }
+            if ICPFiling.isShown(storefrontCountryCode: storefrontCountryCode) {
+                // Last in release builds, like a website's footer: no card, small
+                // centered text (Debug's diagnostics come after it).
+                Section {
+                    ICPFilingFooter()
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                }
+            }
             #if DEBUG
             diagnosticsSection
             #endif
@@ -45,6 +55,7 @@ struct SettingsView: View {
             await appState.pushManager?.refreshPermissionStatus()
             syncPushToggle()
         }
+        .task { await storefront.follow { storefrontCountryCode = $0 } }
         // Back from iOS Settings: the permission may have changed (K-036).
         .onChange(of: appState.pushManager?.permissionStatus) { _, _ in
             if !pushBusy { syncPushToggle() }
@@ -278,8 +289,7 @@ struct SettingsView: View {
     // MARK: - About Kraki (app + relay version, logo-and-name in header)
 
     private var aboutSection: some View {
-        AboutBuildSection(version: appVersion, relayVersion: appState.relayVersion ?? "—",
-                          accountRegion: appState.user?.region, storefront: storefront)
+        AboutBuildSection(version: appVersion, relayVersion: appState.relayVersion ?? "—")
     }
 
     // MARK: - Rate Kraki + Report an issue (standalone two-button section)

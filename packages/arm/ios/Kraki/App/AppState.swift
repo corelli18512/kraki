@@ -829,9 +829,6 @@ struct UserInfo: Codable, Equatable {
     let provider: String?
     let email: String?
     let preferences: [String: AnyCodable]?
-    /// The account's region as the Head routes it (e.g. "china" for the China
-    /// relay); nil from a Head without regions.
-    let region: String?
 
     /// `preferences.internal` of the account as of auth_ok (Web's rule; the
     /// Head owns it). `preferences_updated` can be partial and never
@@ -839,25 +836,22 @@ struct UserInfo: Codable, Equatable {
     var isInternalAccount: Bool { preferences?["internal"]?.boolValue == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, login, provider, email, preferences, region
+        case id, login, provider, email, preferences
     }
 
-    init(id: String, login: String, provider: String? = nil, email: String? = nil, preferences: [String: AnyCodable]? = nil,
-         region: String? = nil) {
+    init(id: String, login: String, provider: String? = nil, email: String? = nil, preferences: [String: AnyCodable]? = nil) {
         self.id = id
         self.login = login
         self.provider = provider
         self.email = email
         self.preferences = preferences
-        self.region = region
     }
 
     /// The `user` object of auth_ok (the full account, preferences included).
     init?(authOk user: [String: Any]) {
         guard let id = user["id"] as? String, let login = user["login"] as? String else { return nil }
         self.init(id: id, login: login, provider: user["provider"] as? String, email: user["email"] as? String,
-                  preferences: (user["preferences"] as? [String: Any])?.mapValues { AnyCodable($0) },
-                  region: user["region"] as? String)
+                  preferences: (user["preferences"] as? [String: Any])?.mapValues { AnyCodable($0) })
     }
 
     init(from decoder: Decoder) throws {
@@ -867,7 +861,6 @@ struct UserInfo: Codable, Equatable {
         provider = try container.decodeIfPresent(String.self, forKey: .provider)
         email = try container.decodeIfPresent(String.self, forKey: .email)
         preferences = try container.decodeIfPresent([String: AnyCodable].self, forKey: .preferences)
-        region = try container.decodeIfPresent(String.self, forKey: .region)
     }
 }
 

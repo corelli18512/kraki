@@ -4,9 +4,9 @@ import SwiftUI
 import UIKit
 @testable import Kraki
 
-/// Settings › About shows Kraki for iPhone's MIIT App filing number only to
-/// people in China: a China mainland App Store storefront or a china-region
-/// account (`auth_ok.user.region`).
+/// Settings shows Kraki for iPhone's MIIT App filing number in small text at
+/// its very bottom (like a website footer), only for the China mainland App
+/// Store storefront: never Hong Kong, Macao, Taiwan or elsewhere.
 @MainActor
 final class ICPFilingTests: XCTestCase {
     private var tree: AccessibilityTreeHost?
@@ -19,44 +19,17 @@ final class ICPFilingTests: XCTestCase {
 
     // MARK: - Show / hide rule
 
-    func testChinaMainlandStorefrontShowsTheFiling() {
-        XCTAssertTrue(ICPFiling.isShown(storefrontCountryCode: "CHN", accountRegion: nil))
-        XCTAssertTrue(ICPFiling.isShown(storefrontCountryCode: "CHN", accountRegion: "us"))
-    }
-
-    func testChinaRegionAccountShowsTheFiling() {
-        XCTAssertTrue(ICPFiling.isShown(storefrontCountryCode: nil, accountRegion: "china"))
-        XCTAssertTrue(ICPFiling.isShown(storefrontCountryCode: "USA", accountRegion: "china"))
-    }
-
-    func testUSStorefrontAndUSAccountHideTheFiling() {
-        XCTAssertFalse(ICPFiling.isShown(storefrontCountryCode: "USA", accountRegion: "us"))
-    }
-
-    func testUnknownStorefrontWhileSignedOutHidesTheFiling() {
-        XCTAssertFalse(ICPFiling.isShown(storefrontCountryCode: nil, accountRegion: nil))
-    }
-
-    /// The filing is for mainland China; other storefronts do not show it.
-    func testOtherStorefrontsHideTheFiling() {
-        for code in ["HKG", "MAC", "TWN", "SGP", "chn", ""] {
-            XCTAssertFalse(ICPFiling.isShown(storefrontCountryCode: code, accountRegion: nil), code)
+    func testOnlyTheChinaMainlandStorefrontShowsTheFiling() {
+        XCTAssertTrue(ICPFiling.isShown(storefrontCountryCode: "CHN"))
+        for code in ["HKG", "MAC", "TWN", "USA", "SGP", "chn", ""] {
+            XCTAssertFalse(ICPFiling.isShown(storefrontCountryCode: code), code)
         }
+        XCTAssertFalse(ICPFiling.isShown(storefrontCountryCode: nil), "unknown storefront")
     }
 
     func testFilingNumberAndLinkAreExact() {
         XCTAssertEqual(ICPFiling.number, "黑ICP备2026002249号-4A")
         XCTAssertEqual(ICPFiling.lookupURL.absoluteString, "https://beian.miit.gov.cn/")
-    }
-
-    // MARK: - Account region signal
-
-    func testAuthOkRegionIsTheAccountRegion() throws {
-        let china = try XCTUnwrap(UserInfo(authOk: ["id": "u1", "login": "li", "provider": "github", "region": "china"]))
-        XCTAssertEqual(china.region, "china")
-        XCTAssertNil(UserInfo(authOk: ["id": "u2", "login": "ann", "provider": "github"])?.region)
-        let decoded = try JSONDecoder().decode(UserInfo.self, from: JSONEncoder().encode(china))
-        XCTAssertEqual(decoded.region, "china")
     }
 
     // MARK: - Storefront source
@@ -88,37 +61,30 @@ final class ICPFilingTests: XCTestCase {
         XCTAssertEqual(zh.localizedString(forKey: ICPFiling.number, value: nil, table: nil), ICPFiling.number)
     }
 
-    // MARK: - Row layout
+    // MARK: - Footer layout
 
-    /// At accessibility sizes the number wraps below the label instead of
-    /// being truncated.
+    /// Narrow and at accessibility sizes the number wraps onto more lines
+    /// instead of being truncated.
     func testNumberWrapsAtAccessibilitySizes() throws {
-        let width: CGFloat = 300
-        let host = UIHostingController(rootView: ICPFilingRow()
-            .environment(\.dynamicTypeSize, .accessibility5)
-            .frame(width: width))
-        let height = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith:
-            UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
-        func textHeight(_ text: String) -> CGFloat {
-            ceil((text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                                 options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil).height)
+        func height(_ width: CGFloat) -> CGFloat {
+            UIHostingController(rootView: ICPFilingFooter()
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .frame(width: width))
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
         }
-        let number = textHeight(ICPFiling.number)
-        XCTAssertGreaterThan(number, font.lineHeight * 1.5, "the number needs more than one line at this size")
-        XCTAssertGreaterThanOrEqual(height, textHeight("ICP Filing Number") + number - 2, "number truncated: row is \(height) pt")
+        XCTAssertGreaterThan(height(120), height(2000) * 1.5, "the number is truncated instead of wrapping")
     }
 
     // MARK: - Real Settings view
 
-    private func showSettings(user: UserInfo?, storefront: StorefrontCountrySource) throws -> AccessibilityTreeHost {
+    private func showSettings(user: UserInfo? = nil, storefront: StorefrontCountrySource) throws -> AccessibilityTreeHost {
         let tree = try AccessibilityTreeHost()
         self.tree = tree
         let app = AppState.makeUnitTestHost()
         app.user = user
-        // Tall enough that the lazy Form builds the About section.
+        // Tall enough that the lazy Form builds every section.
         _ = try tree.show(NavigationStack { SettingsView(storefront: storefront) }.environment(app),
-                          size: CGSize(width: 393, height: 2400))
+                          size: CGSize(width: 393, height: 3200))
         return tree
     }
 
@@ -126,44 +92,57 @@ final class ICPFilingTests: XCTestCase {
         tree.elements().filter { ($0.accessibilityLabel ?? "").contains(ICPFiling.number) }
     }
 
-    func testSettingsShowsTheFilingForAChinaAccount() throws {
+    private func index(_ tree: AccessibilityTreeHost, _ prefix: String) -> Int? {
+        tree.elements().firstIndex { ($0.accessibilityLabel ?? "").hasPrefix(prefix) }
+    }
+
+    func testSettingsShowsTheFilingAtTheBottomForAChinaStorefront() throws {
         try requireForegroundUITests()
-        let tree = try showSettings(user: UserInfo(id: "u1", login: "li", provider: "github", region: "china"),
-                                    storefront: .fixed(nil))
+        let tree = try showSettings(user: UserInfo(id: "u1", login: "li", provider: "github"), storefront: .fixed("CHN"))
         let row = try XCTUnwrap(filingRows(tree).first, "\(tree.describeElements())")
         XCTAssertEqual(filingRows(tree).count, 1)
         XCTAssertEqual(row.accessibilityLabel, "ICP Filing Number, 黑ICP备2026002249号-4A")
         XCTAssertEqual(row.accessibilityHint, "Opens the MIIT filing website.")
         XCTAssertTrue(row.accessibilityTraits.contains(.link))
+        // Below Rate / Report and Delete Account: the lowest thing in Settings.
+        let filingTop = row.accessibilityFrame.minY
+        for above in ["Kraki for iPhone", "Rate Kraki", "Report an issue", "Delete Account"] {
+            let element = try XCTUnwrap(tree.elements().first { ($0.accessibilityLabel ?? "").hasPrefix(above) },
+                                        "\(above): \(tree.describeElements())")
+            XCTAssertLessThan(element.accessibilityFrame.maxY, filingTop + 1, above)
+        }
+        // Only the Debug-only diagnostics section may come after it.
+        let debugOnly = ["Diagnostics", "Bubble Catalog", "Live Bubble Test"]
+        let lowest = tree.elements().filter { element in
+            element !== row && !debugOnly.contains { (element.accessibilityLabel ?? "").hasPrefix($0) }
+        }.map(\.accessibilityFrame.maxY).max() ?? 0
+        XCTAssertLessThanOrEqual(lowest, filingTop + 1, "\(tree.describeElements())")
     }
 
-    func testSettingsShowsTheFilingForAChinaStorefront() throws {
+    func testSettingsHidesTheFilingOutsideChinaMainland() throws {
         try requireForegroundUITests()
-        let tree = try showSettings(user: nil, storefront: .fixed("CHN"))
-        XCTAssertEqual(filingRows(tree).count, 1, "\(tree.describeElements())")
+        for code in ["USA", "HKG", "TWN"] {
+            let tree = try showSettings(storefront: .fixed(code))
+            XCTAssertNotNil(index(tree, "Rate Kraki"), "\(code): \(tree.describeElements())")
+            XCTAssertTrue(filingRows(tree).isEmpty, code)
+            tree.tearDown()
+            self.tree = nil
+        }
     }
 
-    func testSettingsHidesTheFilingForAUSStorefrontAndAccount() throws {
+    func testSettingsHidesTheFilingWhileTheStorefrontIsUnknown() throws {
         try requireForegroundUITests()
-        let tree = try showSettings(user: UserInfo(id: "u2", login: "ann", provider: "github", region: "us"),
-                                    storefront: .fixed("USA"))
-        XCTAssertTrue(tree.describeElements().contains { $0.hasPrefix("Kraki for iPhone") }, "\(tree.describeElements())")
+        let tree = try showSettings(storefront: .fixed(nil))
+        XCTAssertNotNil(index(tree, "Rate Kraki"), "\(tree.describeElements())")
         XCTAssertTrue(filingRows(tree).isEmpty)
     }
 
-    func testSettingsHidesTheFilingWhileTheStorefrontIsUnknownAndSignedOut() throws {
-        try requireForegroundUITests()
-        let tree = try showSettings(user: nil, storefront: .fixed(nil))
-        XCTAssertTrue(tree.describeElements().contains { $0.hasPrefix("Kraki for iPhone") }, "\(tree.describeElements())")
-        XCTAssertTrue(filingRows(tree).isEmpty)
-    }
-
-    /// A storefront change while Settings is open shows the row.
+    /// A storefront change while Settings is open shows the footer.
     func testSettingsFollowsStorefrontChanges() throws {
         try requireForegroundUITests()
         var continuation: AsyncStream<String>.Continuation?
         let changes = AsyncStream<String> { continuation = $0 }
-        let tree = try showSettings(user: nil, storefront: StorefrontCountrySource(current: { nil }, updates: { changes }))
+        let tree = try showSettings(storefront: StorefrontCountrySource(current: { nil }, updates: { changes }))
         XCTAssertTrue(filingRows(tree).isEmpty)
         continuation?.yield("CHN")
         tree.drain(0.4)
