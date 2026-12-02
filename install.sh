@@ -27,13 +27,13 @@ detect_platform() {
   case "$ARCH" in
     x86_64|amd64)  ARCH="x64" ;;
     aarch64|arm64) ARCH="arm64" ;;
-    *)             echo "Error: Unsupported architecture: $ARCH"; echo "  Install with npm instead (needs Node.js): npm install -g @kraki/tentacle"; exit 1 ;;
+    *)             echo "Error: Unsupported architecture: $ARCH"; echo "  Install with npm instead (needs Node.js 22.13+ or 20.19+): npm install -g @kraki/tentacle"; exit 1 ;;
   esac
 
   # Releases ship no Linux arm64 binary; the download was a bare 404.
   if [ "$PLATFORM" = "linux" ] && [ "$ARCH" = "arm64" ]; then
     echo "Error: There is no Kraki binary for Linux arm64 yet."
-    echo "  Install with npm instead (needs Node.js): npm install -g @kraki/tentacle"
+    echo "  Install with npm instead (needs Node.js 22.13+ or 20.19+): npm install -g @kraki/tentacle"
     exit 1
   fi
 
