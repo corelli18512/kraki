@@ -146,6 +146,24 @@ function recordedPid(home, boot = bootTime()) {
   return Number(status?.pid) || null;
 }
 
+/**
+ * PIDs of the daemon processes of `bin` in `<pid>|<path>|<command line>`
+ * lines (Win32_Process): `__daemon-worker` supervisors and workers, not
+ * `kraki status` and friends, and not another install's kraki.exe.
+ */
+function daemonPidsIn(output, bin) {
+  const same = (a, b) => path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase();
+  const pids = [];
+  for (const line of String(output).split(/\r?\n/)) {
+    const [pid, exe, ...rest] = line.split('|');
+    const command = rest.join('|');
+    if (!exe || !/(?:^|\s)__daemon-worker(?:\s|$)/.test(command) || !same(exe.trim(), bin)) continue;
+    const n = Number(pid);
+    if (Number.isInteger(n) && n > 0) pids.push(n);
+  }
+  return pids;
+}
+
 function readFileSafe(file) {
   try { return readFileSync(file, 'utf8').trim(); } catch { return ''; }
 }
@@ -173,8 +191,21 @@ class BuiltInKraki {
     return m && m.by === OWNER ? m : null;
   }
 
-  /** Everything the onboarding / Settings → This PC need, in one call. */
-  async state() {
+  /**
+   * Everything the onboarding / Settings → This PC need, in one call. One
+   * check at a time: the window, Settings and start() all poll this, and each
+   * check runs `kraki status --json`; on a busy PC those took longer than the
+   * 3 s between polls and piled up (QA 2026-12 p2 F1: dozens at once).
+   * Callers during a check share its answer.
+   */
+  state() {
+    if (!this.stateInFlight) {
+      this.stateInFlight = this.readState().finally(() => { this.stateInFlight = null; });
+    }
+    return this.stateInFlight;
+  }
+
+  async readState() {
     const home = krakiHome();
     const config = readJson(path.join(home, 'config.json'));
     const status = this.available() ? await runJson(this.bin, ['status', '--json']) : null;
@@ -270,8 +301,17 @@ class BuiltInKraki {
     return [this.bin, '__daemon-worker', `--managed-by=${OWNER}`];
   }
 
-  /** Take ownership and run the daemon now and at every login. */
-  async enable() {
+  /**
+   * Take ownership and run the daemon now and at every login. One at a time:
+   * the app (at launch) and its window (onboarding's "bringing online") both
+   * ask, and callers during an enable share it.
+   */
+  enable() {
+    if (!this.enabling) this.enabling = this.enableOnce().finally(() => { this.enabling = null; });
+    return this.enabling;
+  }
+
+  async enableOnce() {
     if (!this.available()) throw new Error(i18n.t('error.builtInMissing'));
     const home = krakiHome();
     mkdirSync(home, { recursive: true });
@@ -288,18 +328,35 @@ class BuiltInKraki {
     await this.start();
   }
 
-  /** Start the daemon if it is not running (it outlives the app). */
-  async start() {
+  /**
+   * Start the daemon if it is not running (it outlives the app). One start at
+   * a time, and never a second daemon while the one this app started is still
+   * alive: a status check that timed out on a busy PC said "not running" and
+   * each poll started another (QA 2026-12 p2 F1). The daemon also refuses to
+   * run twice for one home (packages/tentacle daemon-lock.ts).
+   */
+  start() {
+    if (!this.starting) this.starting = this.startOnce().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  async startOnce() {
     const s = await this.state();
     if (s.running && s.owned) return;
-    const [exe, ...args] = this.daemonCommand();
-    const child = spawn(exe, args, {
-      env: childEnv({ KRAKI_MANAGED_BY: OWNER }),
-      detached: true,
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    child.unref();
+    if (!this.daemonChild) {
+      const [exe, ...args] = this.daemonCommand();
+      const child = spawn(exe, args, {
+        env: childEnv({ KRAKI_MANAGED_BY: OWNER }),
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      this.daemonChild = child;
+      const gone = () => { if (this.daemonChild === child) this.daemonChild = null; };
+      child.on('exit', gone);
+      child.on('error', gone);
+      child.unref();
+    }
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 500));
@@ -345,16 +402,40 @@ class BuiltInKraki {
     };
   }
 
+  /**
+   * Stop every daemon of this app for this user, not just the one status.json
+   * names: a duplicate left by an older version kept the PC online after
+   * "Quit Kraki and Go Offline" (QA 2026-12 p2 F2).
+   */
   async disable({ keepOwnership = false } = {}) {
     if (process.platform === 'win32') await this.setLoginItem(false);
     // Only PIDs recorded since this boot: an older one may be another program now.
     const home = krakiHome();
     const status = recordedPid(home) ? readJson(path.join(home, 'status.json')) : null;
-    const pids = [status?.supervisorPid, status?.pid].filter((p) => Number.isInteger(p) && p > 0);
+    const pids = new Set([status?.supervisorPid, status?.pid]);
+    if (process.platform === 'win32') for (const pid of await this.runningDaemonPids()) pids.add(pid);
     for (const pid of pids) {
-      await new Promise((r) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => r()));
+      if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      if (process.platform === 'win32') {
+        await new Promise((r) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => r()));
+      } else {
+        try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+      }
     }
+    // What was started or checked before this stop is out of date.
+    this.daemonChild = null;
+    this.stateInFlight = null;
     if (!keepOwnership) rmSync(path.join(krakiHome(), 'managed-by.json'), { force: true });
+  }
+
+  /** Windows: the daemon processes (supervisors and workers) of this app's kraki.exe. */
+  runningDaemonPids() {
+    const name = path.basename(this.bin).replace(/'/g, "''");
+    const script = `Get-CimInstance Win32_Process -Filter "Name='${name}'" | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)|$($_.CommandLine)" }`;
+    return new Promise((resolve) => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 15_000 },
+        (err, stdout) => resolve(err ? [] : daemonPidsIn(String(stdout), this.bin)));
+    });
   }
 
   /** Restart after an agent was installed or an app update. */
@@ -390,4 +471,4 @@ function readLocalLinkDiscovery(home = krakiHome()) {
   }
 }
 
-module.exports = { BuiltInKraki, OWNER, currentPath, mergePath, parseRegistryPath, readLocalLinkDiscovery, recordedPid };
+module.exports = { BuiltInKraki, OWNER, currentPath, daemonPidsIn, mergePath, parseRegistryPath, readLocalLinkDiscovery, recordedPid };

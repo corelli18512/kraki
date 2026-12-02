@@ -291,14 +291,41 @@ async function changePresence(nextTransition, action) {
   transition = nextTransition; updateTray();
   try { await action(); } finally { transition = null; updateTray(); }
 }
+
+/**
+ * The user took this PC offline (tray or Settings › This PC): it stays
+ * offline until they bring it online, across restarts of the app too. It came
+ * back by itself 1–15 s later, brought online by the window's setup step and
+ * at the next launch (QA 2026-12 p2 F3). Quitting is not this: opening Kraki
+ * brings the PC back online (presence.cjs).
+ */
+const OFFLINE_BY_USER = 'offlineByUser';
+const offlineByUser = () => pref(OFFLINE_BY_USER) === true;
+function bringOnline() {
+  pref(OFFLINE_BY_USER, false);
+  return changePresence('starting', () => builtIn.enable());
+}
+function takeOffline({ byUser = true } = {}) {
+  if (byUser) pref(OFFLINE_BY_USER, true);
+  // Keep ownership so opening Kraki can bring this PC online again.
+  return changePresence('stopping', () => builtIn.disable({ keepOwnership: true }));
+}
 async function goOnline() {
   if (!builtIn) return;
-  try { await changePresence('starting', () => builtIn.enable()); } catch { /* the status shows it */ }
+  try { await bringOnline(); } catch { /* the status shows it */ }
 }
-async function goOffline() {
+async function goOffline(opts) {
   if (!builtIn) return;
-  // Keep ownership so opening Kraki can bring this PC online again.
-  try { await changePresence('stopping', () => builtIn.disable({ keepOwnership: true })); } catch { /* the status shows it */ }
+  try { await takeOffline(opts); } catch { /* the status shows it */ }
+}
+
+/** At launch: an owned daemon that is not running (a crash loop gave up, it
+ *  was stopped by an update, or the app quit) starts again with the app,
+ *  unless the user took this PC offline. enable() also restores the login item. */
+function bringOnlineAtLaunch() {
+  if (!builtIn?.available() || offlineByUser()) return;
+  const q = builtIn.quickState();
+  if (q.owned && q.configured && !q.running) void goOnline();
 }
 
 /** An update from another device is replacing Kraki for Windows right now. */
@@ -327,7 +354,7 @@ async function quitFromTray() {
       if (r.response !== 0) return;
       if (r.checkboxChecked) pref('quitConfirmSuppressed', true);
     }
-    await goOffline();
+    await goOffline({ byUser: false });
   }
   quitting = true;
   app.quit();
@@ -515,7 +542,7 @@ appIpc.handle('kraki:diag-request', (event, req) => {
 });
 // `transition`: the app is bringing the service online (its sessions read
 // "starting" in the window, as on the Mac) or taking it offline.
-appIpc.handle('kraki:builtin-state', async () => (builtIn ? { ...(await builtIn.state()), transition } : null));
+appIpc.handle('kraki:builtin-state', async () => (builtIn ? { ...(await builtIn.state()), transition, offlineByUser: offlineByUser() } : null));
 appIpc.handle('kraki:builtin-agents', async () => builtIn.checkAgents((e) => send('kraki:builtin-agent-event', e)));
 appIpc.handle('kraki:builtin-setup', async (_e, opts) => builtIn.setup({
   deviceName: opts?.deviceName,
@@ -529,7 +556,8 @@ appIpc.on('kraki:builtin-cancel-setup', () => {
   builtIn?.cancelSetup();
   if (signInWindow && !signInWindow.isDestroyed()) signInWindow.close();
 });
-appIpc.handle('kraki:builtin-enable', safely(() => builtIn.enable()));
+// Setup and Settings switching to the built-in Kraki: the user wants it online.
+appIpc.handle('kraki:builtin-enable', safely(() => { pref(OFFLINE_BY_USER, false); return builtIn.enable(); }));
 appIpc.handle('kraki:builtin-disable', safely((_e, opts) => builtIn.disable({ keepOwnership: !!opts?.keepOwnership })));
 appIpc.on('kraki:builtin-show-signin', () => {
   if (signInWindow && !signInWindow.isDestroyed()) { signInWindow.restore(); signInWindow.show(); signInWindow.focus(); }
@@ -594,8 +622,8 @@ appIpc.handle('kraki:settings-login', safely(async (_e, enabled) => {
   app.setLoginItemSettings({ openAtLogin: !!enabled, path: process.execPath, args: ['--login'] });
   if (app.getLoginItemSettings().openAtLogin !== !!enabled) throw new Error(i18n.t('error.loginItem'));
 }));
-appIpc.handle('kraki:settings-go-online', safely(() => changePresence('starting', () => builtIn.enable())));
-appIpc.handle('kraki:settings-go-offline', safely(() => changePresence('stopping', () => builtIn.disable({ keepOwnership: true }))));
+appIpc.handle('kraki:settings-go-online', safely(() => bringOnline()));
+appIpc.handle('kraki:settings-go-offline', safely(() => takeOffline()));
 appIpc.handle('kraki:settings-tray', safely((_e, enabled) => { pref('keepRunningInTray', !!enabled); }));
 appIpc.handle('kraki:voice-volume-enabled', safely((_e, enabled) => { pref(VOICE_VOLUME_PREF, !!enabled); }));
 appIpc.on('kraki:settings-notifications', () => { if (process.platform === 'win32') void shell.openExternal('ms-settings:notifications'); });
@@ -652,14 +680,9 @@ app.whenReady().then(async () => {
   });
   session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permissions.allowCheck(permission, origin, APP_ORIGIN));
   builtIn = new BuiltInKraki({ resourcesPath: process.resourcesPath, appPath: process.execPath, appVersion: app.getVersion() });
-  // An owned daemon that is not running (a crash loop gave up, or it was
-  // stopped by an update) starts again with the app.
   // Opening Kraki (or the sign-in launch) brings this PC back online when it
-  // went offline at the last quit. enable() also restores the login item.
-  if (builtIn.available()) {
-    const q = builtIn.quickState();
-    if (q.owned && q.configured && !q.running) void goOnline();
-  }
+  // went offline at the last quit.
+  bringOnlineAtLaunch();
   startVoiceVolume();
   serveApp();
   createWindow();

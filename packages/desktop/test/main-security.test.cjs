@@ -360,3 +360,58 @@ test('builtin-state carries the service transition while the app brings this PC 
   vm.runInContext('builtIn = null', env.context);
   assert.equal(await state(), null);
 });
+
+// QA 2026-12 p2 F3: "Take This PC Offline" came back online 1–15 s later
+// (the window's setup step brought it online again) and at the next launch.
+test('Take This PC Offline stays offline, also at the next launch, until the user brings it online', async () => {
+  const userData = mkdtempSync(path.join(tmpdir(), 'kraki-offline-intent-'));
+  try {
+    const launch = () => {
+      const env = loadMain({ userData });
+      const calls = [];
+      env.context.__builtIn = {
+        available: () => true,
+        state: async () => ({ available: true, owned: true, running: false }),
+        quickState: () => ({ available: true, owned: true, running: false, configured: true }),
+        enable: async () => { calls.push('enable'); },
+        disable: async (opts) => { calls.push(`disable keepOwnership=${opts?.keepOwnership}`); },
+      };
+      vm.runInContext('builtIn = __builtIn', env.context);
+      const event = { sender: env.main.webContents, senderFrame: env.main.webContents.mainFrame };
+      const state = () => env.handlers.get('kraki:builtin-state').fn(event);
+      return { env, calls, state, event };
+    };
+
+    // Tray › Take This PC Offline.
+    const first = launch();
+    await vm.runInContext('goOffline()', first.env.context);
+    assert.deepEqual(first.calls, ['disable keepOwnership=true']);
+    assert.equal((await first.state()).offlineByUser, true, 'the window must not bring it online');
+
+    // Next launch: stays offline.
+    const second = launch();
+    vm.runInContext('bringOnlineAtLaunch()', second.env.context);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(second.calls, []);
+
+    // Tray › Bring This PC Online: online again, and at the next launch.
+    await vm.runInContext('goOnline()', second.env.context);
+    assert.deepEqual(second.calls, ['enable']);
+    assert.equal((await second.state()).offlineByUser, false);
+    const third = launch();
+    vm.runInContext('bringOnlineAtLaunch()', third.env.context);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(third.calls, ['enable']);
+
+    // Settings › This PC: the same intent.
+    await third.env.handlers.get('kraki:settings-go-offline').fn(third.event);
+    assert.equal((await third.state()).offlineByUser, true);
+    await third.env.handlers.get('kraki:settings-go-online').fn(third.event);
+    assert.equal((await third.state()).offlineByUser, false);
+
+    // Quit Kraki and Go Offline is not "offline until I say so": opening
+    // Kraki brings the PC back online.
+    await vm.runInContext('goOffline({ byUser: false })', third.env.context);
+    assert.equal((await third.state()).offlineByUser, false);
+  } finally { rmSync(userData, { recursive: true }); }
+});

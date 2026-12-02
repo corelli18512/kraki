@@ -33,6 +33,14 @@ describe('Kraki for Windows setup steps (BuiltInSetupView.step)', () => {
   it('an existing config without a CLI login entry or daemon is not a choice', () => {
     expect(setupStep(s({ configured: true }), 'undecided', 'undecided', false, false)).toBe('background');
   });
+  // QA 2026-12 p2 F3: the window's "bringing online" step re-enabled a PC the
+  // user had just taken offline from the tray.
+  it('a PC the user took offline is not brought online by the window', () => {
+    expect(setupStep(s({ configured: true, owned: true, running: false, offlineByUser: true }), 'runsAgents', 'undecided', false, false)).toBe('done');
+    expect(setupStep(s({ configured: true, owned: true, running: false, offlineByUser: false }), 'runsAgents', 'undecided', false, false)).toBe('background');
+    // Not this app's yet: setting it up still brings it online.
+    expect(setupStep(s({ configured: true, offlineByUser: true }), 'runsAgents', 'undecided', false, false)).toBe('background');
+  });
   it('a refused sign-in asks to sign in again', () => {
     expect(setupStep(s({ configured: true, owned: true, running: true }), 'runsAgents', 'undecided', false, true)).toBe('signIn');
     expect(setupStep(s({ configured: true }), 'undecided', 'external', false, true)).toBe('signIn');
