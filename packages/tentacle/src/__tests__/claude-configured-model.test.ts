@@ -157,7 +157,8 @@ describe('Claude model choice relays the user\'s own Claude Code configuration (
       },
     }));
     await claude.start();
-    await claude.generateTitle('s', { model: 'gpt-oss:20b', firstUserMessage: 'hi' });
+    const first = (await claude.listModels())[0];
+    await claude.generateTitle('s', { model: first, firstUserMessage: 'hi' });
     expect(lastOptions()).toMatchObject({ settingSources: [], model: 'gpt-oss:20b' });
   });
 });
