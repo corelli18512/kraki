@@ -144,6 +144,21 @@ for (const installerPath of installerPaths) {
       expect(done.stdout.trim()).toBe('continued');
     });
 
+    it('without a terminal (ssh host \'curl … | bash\') says to run kraki instead of a raw /dev/tty error (QA f3 #9)', () => {
+      if (process.platform === 'win32') return;
+      const bin = mkdtempSync(join(tmpdir(), 'kraki-inst-notty-'));
+      stubBin(bin, 'kraki', 'echo SETUP-RAN');
+      // detached = a new session with no controlling terminal, like `ssh host 'cmd'`.
+      const result = spawnSync('sh', ['-c', `${functions}\nINSTALL_DIR=${bin}; BINARY_NAME=kraki\nrun_setup\necho STARTING`], {
+        encoding: 'utf8', env: { PATH: process.env.PATH }, detached: true,
+      });
+      expect(result.stdout).toContain('No terminal — run `kraki` to finish setup.');
+      expect(result.stdout).not.toContain('SETUP-RAN');
+      expect(result.stdout).not.toContain('STARTING');
+      expect(result.stderr).not.toContain('/dev/tty');
+      expect(result.status).toBe(0);
+    });
+
     describe('start_daemon (K-358)', () => {
       // Each `status` call prints the next line of `statuses` (the last one
       // repeats); `restartExit` is the stubbed `kraki restart` exit code.

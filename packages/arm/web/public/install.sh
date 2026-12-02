@@ -378,10 +378,22 @@ setup_cli() {
   KRAKI_INSTALL=1 "${INSTALL_DIR}/${BINARY_NAME}" </dev/tty
 }
 
+# `ssh host 'curl … | bash'` has no terminal: /dev/tty cannot be opened, and
+# setup (sign-in, questions) needs one. A subshell, so a failed redirect cannot
+# end the installer.
+has_terminal() {
+  (exec </dev/tty) 2>/dev/null
+}
+
 # Any failure: don't start Kraki. Setup cancelled (Ctrl+C / Esc) exits 130 in
 # install mode; any other failure (such as a running Kraki this one can't
 # manage) already printed its reason.
 run_setup() {
+  if ! has_terminal; then
+    echo '  No terminal — run `kraki` to finish setup.'
+    echo ""
+    exit 0
+  fi
   setup_status=0
   setup_cli || setup_status=$?
   [ "$setup_status" = 0 ] && return 0
