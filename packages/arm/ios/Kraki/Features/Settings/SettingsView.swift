@@ -7,6 +7,8 @@ import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
+    var storefront: StorefrontCountrySource = .live
+    @State private var storefrontCountryCode: String?
 
     @AppStorage("colorScheme") private var selectedScheme: AppColorScheme = .system
     @State private var pushToggle: Bool = false
@@ -29,6 +31,14 @@ struct SettingsView: View {
             if appState.user != nil {
                 DeleteAccountSection()
             }
+            if ICPFiling.isShown(storefrontCountryCode: storefrontCountryCode) {
+                // Last in release builds, like a website's footer: no card, small
+                // centered text (Debug's diagnostics come after it).
+                // No rows, only a footer: the line sits close under the
+                // section above instead of in a row of its own.
+                Section {} footer: { ICPFilingFooter() }
+                    .listSectionSpacing(.compact)
+            }
             #if DEBUG
             diagnosticsSection
             #endif
@@ -44,6 +54,7 @@ struct SettingsView: View {
             await appState.pushManager?.refreshPermissionStatus()
             syncPushToggle()
         }
+        .task { await storefront.follow { storefrontCountryCode = $0 } }
         // Back from iOS Settings: the permission may have changed (K-036).
         .onChange(of: appState.pushManager?.permissionStatus) { _, _ in
             if !pushBusy { syncPushToggle() }
