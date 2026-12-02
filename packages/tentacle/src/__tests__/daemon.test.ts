@@ -752,12 +752,63 @@ describe('startDaemon()', () => {
       throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
     });
 
+    // The crash went to stderr: the bootstrap capture has content.
+    mockStatSync.mockImplementation((path: string) => ({ size: path === getDaemonBootstrapLogPath() ? 120 : 0, mtimeMs: Date.now() }));
+
     const startPromise = startDaemon(fakeConfig);
     listeners.get('exit')?.(1, null);
 
     await expect(startPromise).rejects.toThrow(getDaemonBootstrapLogPath());
     expect(mockSaveDaemonPid).not.toHaveBeenCalled();
     expect(child.unref).not.toHaveBeenCalled();
+    killSpy.mockRestore();
+  });
+
+  it('QA f3 #6: a worker that is alive and still starting at 30 s is waited for, not killed (restart left Kraki stopped)', async () => {
+    vi.useFakeTimers();
+    const { child } = makeFakeChild(80); // the supervisor
+    mockSpawn.mockReturnValue(child);
+    // The worker (PID 81) started and keeps working on its agents.
+    mockLoadDaemonPid.mockImplementation(() => (mockSpawn.mock.calls.length > 0 ? 81 : null));
+    mockLoadDaemonReady.mockReturnValue(null);
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
+
+    let settled: 'ready' | 'failed' | undefined;
+    const startPromise = startDaemon(fakeConfig).then((pid) => { settled = 'ready'; return pid; }, (err) => { settled = 'failed'; throw err; });
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(settled).toBeUndefined();
+    expect(killSpy).not.toHaveBeenCalledWith(80, 'SIGTERM');
+    expect(killSpy).not.toHaveBeenCalledWith(81, 'SIGTERM');
+
+    // Ready at ~38 s, like the QA machine's cold start.
+    mockLoadDaemonReady.mockReturnValue(81);
+    await vi.advanceTimersByTimeAsync(7_000);
+    await expect(startPromise).resolves.toBe(81);
+    expect(child.unref).toHaveBeenCalled();
+    killSpy.mockRestore();
+  });
+
+  it('QA f3 #6: a worker that never gets ready is still ended at the hard limit, pointing at the log with content', async () => {
+    vi.useFakeTimers();
+    const { child } = makeFakeChild(82);
+    mockSpawn.mockReturnValue(child);
+    mockLoadDaemonPid.mockImplementation(() => (mockSpawn.mock.calls.length > 0 ? 83 : null));
+    mockLoadDaemonReady.mockReturnValue(null);
+    // The bootstrap capture is empty; daemon.log has the worker's lines.
+    mockStatSync.mockImplementation((path: string) => ({ size: path === getDaemonBootstrapLogPath() ? 0 : 5000, mtimeMs: Date.now() }));
+    let terminated = false;
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal === 'SIGTERM' && pid === 82) { terminated = true; return true; }
+      if (signal === 0 && terminated) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+      return true;
+    }) as typeof process.kill);
+
+    const startPromise = startDaemon(fakeConfig);
+    const rejection = expect(startPromise).rejects.toThrow(/did not become ready within 12\ds\. Check .*daemon\.log$/);
+    await vi.advanceTimersByTimeAsync(127_000);
+    await rejection;
+    await expect(startPromise).rejects.not.toThrow('daemon-bootstrap.log');
+    expect(killSpy).toHaveBeenCalledWith(82, 'SIGTERM');
     killSpy.mockRestore();
   });
 });
