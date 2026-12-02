@@ -135,3 +135,14 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     }
     #endif
 }
+
+/// Kraki's legal pages. Each holds the English text, then the Chinese one at
+/// `#zh`: open the section in the language the app is shown in (P12 F10).
+enum LegalPage: String, CaseIterable {
+    case privacyPolicy = "https://app.kraki.chat/privacy/"
+    case termsOfService = "https://kraki.chat/terms/"
+
+    func url(in language: AppLanguage = .current) -> URL? {
+        URL(string: language == .simplifiedChinese ? rawValue + "#zh" : rawValue)
+    }
+}

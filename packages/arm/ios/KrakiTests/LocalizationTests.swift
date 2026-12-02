@@ -48,6 +48,16 @@ final class LocalizationTests: XCTestCase {
         #endif
     }
 
+    /// P12 F10/F11: the privacy policy and terms open at the section in the
+    /// app's language (both pages hold English, then Chinese at `#zh`).
+    func testLegalPagesOpenInTheAppLanguage() throws {
+        XCTAssertEqual(LegalPage.privacyPolicy.url(in: .english)?.absoluteString, "https://app.kraki.chat/privacy/")
+        XCTAssertEqual(LegalPage.privacyPolicy.url(in: .simplifiedChinese)?.absoluteString, "https://app.kraki.chat/privacy/#zh")
+        XCTAssertEqual(LegalPage.termsOfService.url(in: .english)?.absoluteString, "https://kraki.chat/terms/")
+        XCTAssertEqual(LegalPage.termsOfService.url(in: .simplifiedChinese)?.absoluteString, "https://kraki.chat/terms/#zh")
+        XCTAssertEqual(try bundle("zh-Hans").localizedString(forKey: "Terms of Service", value: nil, table: nil), "服务条款")
+    }
+
     /// The test schemes pin English (project.yml `language: en`); tests that
     /// assert copy rely on it even on a zh-Hans Mac or simulator.
     func testTestHostRunsInEnglish() {
