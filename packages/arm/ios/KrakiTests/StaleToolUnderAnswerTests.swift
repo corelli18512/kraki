@@ -147,23 +147,18 @@ final class StaleToolUnderAnswerTests: XCTestCase {
         XCTAssertNil(liveRow())
     }
 
-    /// An echo that takes seconds (the answer turned `unconfirmed`) still
+    /// An echo that takes seconds: the answer turns `unconfirmed`, still
     /// closes the question, and the step stays out from under it.
-    func testSlowEchoKeepsTheStepOut() {
-        let spine = [
-            ChatMessage(type: "user_message", seq: 1, sessionId: sid, deviceId: nil, timestamp: nil,
-                        payload: ["content": AnyCodable("Pick a color")]),
-            ChatMessage(type: "agent_message", seq: 2, sessionId: sid, deviceId: nil, timestamp: nil,
-                        payload: ["content": AnyCodable(""), "question": AnyCodable(["id": "q1", "text": "Which?"])]),
-        ]
-        let card = MessageStore.SessionCard(text: "", action: action("tool_complete"))
-        for state in ["sending", "unconfirmed"] {
-            let pending = ChatMessage(type: "pending_input", seq: 0, sessionId: sid, deviceId: nil, timestamp: nil,
-                                      payload: ["content": AnyCodable("Amber"), "answerTo": AnyCodable("q1"),
-                                                "localState": AnyCodable(state)])
-            let shown = ChatViewModel.withoutToolsCarriedOverByAnswer(
-                card, spine: spine, answering: ChatViewModel.answeringIDs([pending]))
-            XCTAssertNil(shown.action, state)
+    func testSlowEchoKeepsTheStepOut() async throws {
+        let sender = try XCTUnwrap(app.commandSender)
+        sender.confirmationTimeout = .milliseconds(200)
+        try ask(after: "tool_complete")
+        XCTAssertTrue(sender.answer(sessionId: sid, questionId: "q1", answer: "Amber"))
+        let deadline = Date().addingTimeInterval(5)
+        while sender.pendingInputs(sid).first.map(sender.pendingState) != .unconfirmed, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
         }
+        XCTAssertEqual(sender.pendingInputs(sid).first.map(sender.pendingState), .unconfirmed)
+        try assertNoStepUntilNewWork(answer: "Amber")
     }
 }
