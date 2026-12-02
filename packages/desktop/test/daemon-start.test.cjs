@@ -28,10 +28,11 @@ if (cmd === 'status') {
   }, ms);
 } else if (cmd === '__daemon-worker') {
   fs.appendFileSync(path.join(home, 'spawns'), process.pid + '\\n');
+  // A real daemon takes seconds before \`kraki status\` sees it.
   setTimeout(() => {
     fs.writeFileSync(path.join(home, 'daemon.pid'), String(process.pid));
     fs.writeFileSync(path.join(home, 'status.json'), JSON.stringify({ pid: process.pid, supervisorPid: process.pid }));
-  }, 200);
+  }, 1500);
   setInterval(() => {}, 1000);
 }
 `;
