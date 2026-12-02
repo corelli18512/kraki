@@ -117,6 +117,10 @@ final class ICPFilingTests: XCTestCase {
             element !== row && !debugOnly.contains { (element.accessibilityLabel ?? "").hasPrefix($0) }
         }.map(\.accessibilityFrame.maxY).max() ?? 0
         XCTAssertLessThanOrEqual(lowest, filingTop + 1, "\(tree.describeElements())")
+        // A footer line close under what is above it, not a row of its own
+        // (as a row: 17 pt section gap, then the text centred in a 52 pt row).
+        XCTAssertLessThan(filingTop - lowest, 10, "footer \(filingTop - lowest) pt below the section above")
+        XCTAssertLessThan(row.accessibilityFrame.height, 40, "footer \(row.accessibilityFrame.height) pt tall")
     }
 
     func testSettingsHidesTheFilingOutsideChinaMainland() throws {

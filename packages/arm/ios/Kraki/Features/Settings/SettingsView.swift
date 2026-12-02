@@ -34,11 +34,10 @@ struct SettingsView: View {
             if ICPFiling.isShown(storefrontCountryCode: storefrontCountryCode) {
                 // Last in release builds, like a website's footer: no card, small
                 // centered text (Debug's diagnostics come after it).
-                Section {
-                    ICPFilingFooter()
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                }
+                // No rows, only a footer: the line sits close under the
+                // section above instead of in a row of its own.
+                Section {} footer: { ICPFilingFooter() }
+                    .listSectionSpacing(.compact)
             }
             #if DEBUG
             diagnosticsSection

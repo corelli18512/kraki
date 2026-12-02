@@ -77,7 +77,6 @@ struct ICPFilingFooter: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 2)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
