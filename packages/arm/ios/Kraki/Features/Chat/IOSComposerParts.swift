@@ -17,6 +17,21 @@ struct IOSComposerGlassBackground: View {
     }
 }
 
+extension View {
+    /// The composer box's Liquid Glass, applied to the box itself rather than
+    /// as a sibling background: content inside a glass effect gets its
+    /// adaptive foreground, so text stays legible when the glass turns light
+    /// over bright content (a white image) and back.
+    @ViewBuilder
+    func iosComposerGlass() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: IOSComposerGlassBackground.shape)
+        } else {
+            background { IOSComposerGlassBackground() }
+        }
+    }
+}
+
 /// The staged image's thumbnail (composer and dictation header), decoded once
 /// per attachment rather than on every composer update.
 enum IOSComposerImages {

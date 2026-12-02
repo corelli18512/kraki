@@ -357,7 +357,7 @@ struct MessageInputView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: Self.inputBoxHeight)
-        .background { inputBoxGlassBackground }
+        .iosComposerGlass()
         .voiceGeometryProbe("box")
         .contentShape(Self.boxShape)
         .animation(Self.expandAnimation, value: isRecordingHere)
@@ -477,8 +477,6 @@ struct MessageInputView: View {
         IOSVoiceLiveTranscript(preview: voice.preview, state: voiceController.state)
             .voiceGeometryProbe("text")
     }
-
-    private var inputBoxGlassBackground: some View { IOSComposerGlassBackground() }
 
     // MARK: - Microphone
 

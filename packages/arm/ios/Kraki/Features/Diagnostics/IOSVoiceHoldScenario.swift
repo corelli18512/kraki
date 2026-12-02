@@ -173,6 +173,37 @@ struct IOSVoiceHoldScenarioView: View {
                     }
                     app.sessionStore.sessions[id]?.lastSeq = seq
                 }
+                Button("White") {
+                    // A tall pure-white image between dark text turns, to scroll
+                    // bright content under the composer glass.
+                    let white = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1000)).image { ctx in
+                        UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1600, height: 1000))
+                    }.pngData()!.base64EncodedString()
+                    var seq = app.sessionStore.sessions[id]?.lastSeq ?? 0
+                    func ingest(_ type: String, _ payload: [String: Any]) {
+                        seq += 1
+                        app.messageProvider?.setTentacleInfo(sessionId: id, lastSeq: seq, deviceId: "voice-test-device")
+                        let message: [String: Any] = ["type": type, "seq": seq, "sessionId": id, "deviceId": "voice-test-device",
+                                                      "timestamp": ISO8601.now(), "payload": payload]
+                        if let json = try? JSONSerialization.data(withJSONObject: message) {
+                            app.messageProvider?.ingestTailCandidate(id, json: json)
+                        }
+                    }
+                    for index in 1...8 {
+                        ingest("user_message", ["content": "Earlier \(index)"])
+                        ingest("agent_message", ["content": "Earlier dark paragraph \(index): lorem ipsum dolor sit amet, consectetur adipiscing elit."])
+                        ingest("idle", [:])
+                    }
+                    ingest("user_message", ["content": "Show the white image."])
+                    ingest("agent_message", ["content": "", "attachments": [["type": "image", "mimeType": "image/png", "data": white, "name": "white.png"]]])
+                    ingest("idle", [:])
+                    for index in 1...2 {
+                        ingest("user_message", ["content": "Question \(index)"])
+                        ingest("agent_message", ["content": "Dark filler paragraph \(index): lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."])
+                        ingest("idle", [:])
+                    }
+                    app.sessionStore.sessions[id]?.lastSeq = seq
+                }
                 Button("Reset") {
                     app.iosVoiceComposer.retireKeepingDraft()
                     app.sessionStore.setDraft(id, "")
