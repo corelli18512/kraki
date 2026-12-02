@@ -132,14 +132,14 @@ for (const installerPath of installerPaths) {
     });
 
     it('says setup did not finish only when it was cancelled (B16)', () => {
-      const cancelled = run('setup_cli() { return 130; }\nrun_setup');
+      const cancelled = run('has_terminal() { return 0; }\nsetup_cli() { return 130; }\nrun_setup');
       expect(cancelled.status).toBe(1);
       expect(cancelled.stdout).toContain('Setup did not finish');
-      const refused = run('setup_cli() { return 1; }\nrun_setup');
+      const refused = run('has_terminal() { return 0; }\nsetup_cli() { return 1; }\nrun_setup');
       expect(refused.status).toBe(1);
       expect(refused.stdout).toContain('Kraki was not started. See the message above.');
       expect(refused.stdout).not.toContain('Setup did not finish');
-      const done = run('setup_cli() { return 0; }\nrun_setup; echo continued');
+      const done = run('has_terminal() { return 0; }\nsetup_cli() { return 0; }\nrun_setup; echo continued');
       expect(done.status).toBe(0);
       expect(done.stdout.trim()).toBe('continued');
     });
