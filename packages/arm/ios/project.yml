@@ -288,6 +288,7 @@ targets:
       - path: KrakiTests/ComposerGIFFitTests.swift
       - path: KrakiTests/ChatGIFPlayerTests.swift
       - path: KrakiTests/ChatImageFileTests.swift
+      - path: KrakiTests/AccountSwitchDataTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.kraki.mac.tests
