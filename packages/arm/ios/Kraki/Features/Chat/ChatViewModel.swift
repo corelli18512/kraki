@@ -231,7 +231,8 @@ final class ChatViewModel {
             self.questions.contains { $0.id == id }
         }
         return hidden ? nil : Self.withoutToolsCarriedOverByAnswer(card, spine: spine,
-                                                                    answering: Self.answeringIDs(pendingInputsRaw))
+                                                                    answering: Self.answeringIDs(pendingInputsRaw),
+                                                                    withdrawn: withdrawnQuestions)
     }
 
     /// The newest row is a question the user answered, and that answer's echo
@@ -240,11 +241,16 @@ final class ChatViewModel {
     /// (Pi's `ask_user` is no step) or a tool running beside the question.
     /// The echo opens the new card turn and clears it (`beginCardTurn`), so
     /// drawn now it flashes as a live row under the answer. Draft words and a
-    /// permission still show (web ChatView `answerAwaitingEcho`).
+    /// permission still show (web ChatView `answerAwaitingEcho`). Not for a
+    /// question the agent withdrew: it kept working, and an answer that
+    /// crossed the withdrawal is an ordinary message whose echo waits for the
+    /// turn's end, so its tools are new work.
     static func withoutToolsCarriedOverByAnswer(_ card: MessageStore.SessionCard, spine: [ChatMessage],
-                                                answering: [String]) -> MessageStore.SessionCard {
+                                                answering: [String],
+                                                withdrawn: Set<String> = []) -> MessageStore.SessionCard {
         guard let type = card.action?.type, isToolActivity(type),
-              let spec = spine.last(where: shouldRender)?.questionSpec, answering.contains(spec.id) else { return card }
+              let spec = spine.last(where: shouldRender)?.questionSpec, answering.contains(spec.id),
+              !withdrawn.contains(spec.id) else { return card }
         var card = card
         card.action = nil
         return card

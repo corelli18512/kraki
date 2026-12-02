@@ -120,6 +120,17 @@ final class StaleToolUnderAnswerTests: XCTestCase {
         try assertRunningToolWaitsForTheEcho("tool_batch", ["running": 2])
     }
 
+    /// Review P2-1: the agent withdrew the question and kept working; the
+    /// answer that crossed the withdrawal is an ordinary message whose echo
+    /// waits for the turn's end. Its new tools show meanwhile.
+    func testAWithdrawnQuestionDoesNotHideTheAgentsNewTools() throws {
+        try ask(after: "tool_complete")
+        XCTAssertTrue(app.commandSender?.answer(sessionId: sid, questionId: "q1", answer: "Amber") == true)
+        app.messageStore.withdrawQuestion(sid, questionId: "q1")
+        app.messageStore.setCardAction(sid, action("tool_start", ["toolName": "read"]))
+        XCTAssertEqual(liveRow(), "|tool_start")
+    }
+
     func testDraftWordsAndAWaitingPermissionStillShowUnderAPendingAnswer() throws {
         try ask(after: "tool_complete")
         XCTAssertTrue(app.commandSender?.answer(sessionId: sid, questionId: "q1", answer: "Amber") == true)

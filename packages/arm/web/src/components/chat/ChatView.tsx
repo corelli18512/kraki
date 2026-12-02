@@ -132,8 +132,13 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
   // asking (Pi's ask_user is no step) or a tool running beside the question.
   // The echo opens the new card turn and clears it, so drawn now it flashes
   // under the answer. Draft words and a permission still show (Mac/iPhone
-  // ChatViewModel.withoutToolsCarriedOverByAnswer).
-  const answerAwaitingEcho = spine.at(-1)?.question?.state === 'answered';
+  // ChatViewModel.withoutToolsCarriedOverByAnswer). Not for a question the
+  // agent withdrew: it kept working, and an answer that crossed the
+  // withdrawal is an ordinary message whose echo waits for the turn's end.
+  const newestRow = spine.at(-1);
+  const newestQuestionId = newestRow ? (payloadOf(newestRow.message).question as { id?: string } | undefined)?.id : undefined;
+  const answerAwaitingEcho = newestRow?.question?.state === 'answered'
+    && !(newestQuestionId && withdrawn.includes(newestQuestionId));
   const card = useMemo(() => (caughtUpCard && answerAwaitingEcho && isToolActivity(caughtUpCard.action)
     ? { ...caughtUpCard, action: null } : caughtUpCard), [caughtUpCard, answerAwaitingEcho]);
 

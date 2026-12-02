@@ -211,6 +211,7 @@ describe('ChatView tool activity carried over from before an answer', () => {
       messages: new Map([['s', [{ type: 'user_message', seq: 1, sessionId: 's', deviceId: 'd', timestamp: '',
         payload: { content: 'pick a color' } } as never]]]),
       cards: new Map([['s', { text, action, closed: false } as never]]),
+      withdrawnQuestions: new Map(),
     });
     useStore.getState().appendMessage('s', question as never);
     const session = useStore.getState().sessions.get('s')!;
@@ -269,6 +270,18 @@ describe('ChatView tool activity carried over from before an answer', () => {
     expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
     act(() => { useStore.getState().setCardAction('s', { type: 'permission', payload: { id: 'p', toolName: 'bash' } } as never); });
     expect(screen.getByTestId('live-action')).toHaveTextContent('permission');
+  });
+
+  it('a withdrawn question does not hide the agent\'s new tools under an answer that crossed it', () => {
+    askAfter(osascript);
+    useOutbox.setState({ entries: [answer('Amber') as never] });
+    render(<ChatView sessionId="s" topInset={56} />);
+    expect(screen.getByTestId('live-action')).toBeEmptyDOMElement();
+    act(() => {
+      useStore.getState().withdrawQuestion('s', 'q');
+      useStore.getState().setCardAction('s', { type: 'tool_start', payload: { toolName: 'read' } } as never);
+    });
+    expect(screen.getByTestId('live-action')).toHaveTextContent('tool_start');
   });
 
   it('a failed answer reopens the question, which keeps the step hidden', () => {
