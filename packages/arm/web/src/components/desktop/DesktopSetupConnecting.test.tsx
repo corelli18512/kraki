@@ -42,7 +42,8 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 it('"Sign in with a code instead" shows from the start, before any attempt fails', async () => {
   const b = bridge({ ...SIGNED_IN, configured: false, owned: false, running: false, authMethod: null });
   render(<DesktopSetup builtIn={b} />);
-  fireEvent.click(await screen.findByTestId('desktop-setup-use-code'));
+  await screen.findByText('Sign in with GitHub');
+  fireEvent.click(screen.getByText('Sign in with a code instead'));
   expect(b.setup).toHaveBeenCalledWith({ forceLogin: false, useCode: true }, expect.any(Function));
 });
 
@@ -71,6 +72,8 @@ it('names a sign-in method the window cannot use', async () => {
   expect(await screen.findByText(/signs in with a method this window can't use \(challenge\)/)).toBeInTheDocument();
 });
 
+// Connects (mocked), which marks the built-in Kraki's sign-in as tried for
+// later mounts in this module: keep it after the tests that never connect.
 it('"Connecting…" turns into an explanation with Try Again, Show Logs and Copy Diagnostics after a timeout', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const connect = vi.spyOn(wsClient, 'connectWithDesktopCredentials').mockReturnValue(true);
