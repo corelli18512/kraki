@@ -30,6 +30,8 @@ import { SessionSubscriptionController } from './session-subscription';
 import { failAttachment } from './attachments';
 import { AttachmentPullQueue } from './attachment-pull-queue';
 import { ForegroundActivity } from './foreground-activity';
+import { clearLocalAccountData } from './local-account-data';
+import { unsubscribeFromPush } from './push';
 
 const logger = createLogger('ws-client');
 /** How long Settings waits for the relay to confirm a push token. */
@@ -175,7 +177,6 @@ export class KrakiWSClient {
   /** The relay deleted this account (asked from here or another device): sign out for good. */
   private accountWasDeleted(): void {
     diag.phase('logout');
-    const savedClientId = getStore().githubClientId;
     localStorage.removeItem(STORAGE_KEY);
     this.transport.storedDeviceId = undefined;
     this.disconnect();
@@ -186,12 +187,23 @@ export class KrakiWSClient {
       for (const k of ['kraki-desktop.role', 'kraki-desktop.owner', 'kraki-desktop.movedFromCLI']) localStorage.removeItem(k);
       setDesktopSignedOut(false);
     }
-    getStore().reset();
-    voice.resetVoice();
-    setStoreState({ githubClientId: savedClientId, status: 'awaiting_login' });
+    this.forgetAccount();
+    setStoreState({ status: 'awaiting_login' });
     useAccountDeletion.getState().set({ kind: 'idle' });
     useAccountDeletion.getState().setNotice(true);
     window.history.replaceState({}, '', '/');
+  }
+
+  /** This device no longer belongs to the account it was signed in to
+   *  (removed on another device, or the account was deleted): wipe what this
+   *  browser keeps for that account, as signing out does, so whoever uses it
+   *  next never sees it (P12 F1). */
+  private forgetAccount(): void {
+    if (!desktop) {
+      void unsubscribeFromPush();
+      this.forgetDeviceKeys();
+    }
+    clearLocalAccountData();
   }
 
   /** Sign-out: drop this browser's keys, on disk and in memory. Nothing for
@@ -1592,6 +1604,8 @@ export class KrakiWSClient {
         this.desktopChallengeSent = false;
         this.transport.setAuthenticated(true);
         processAuthOk(msg, this.transport.url, {
+          previousDeviceId: this.transport.storedDeviceId,
+          clearAccountData: clearLocalAccountData,
           setStoredDeviceId: (id) => { this.transport.storedDeviceId = id; },
           drainEncryptedQueue: () => this.drainEncryptedQueue(),
           // This PC's Tentacle greets once per local link and ignores a linked
@@ -1662,6 +1676,7 @@ export class KrakiWSClient {
           reconnectLater: () => { this.endConnection(); this.transport.retryLater(); },
           redirectToRelay: (url: string) => { this.endConnectionScope(); this.transport.redirectToRelay(url); },
           currentRelay: this.transport.url,
+          forgetAccount: () => this.forgetAccount(),
         });
         break;
 

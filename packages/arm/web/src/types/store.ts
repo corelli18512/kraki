@@ -72,6 +72,10 @@ export interface AppState {
 
   // Authenticated user
   user: { id: string; login: string; provider: string; email?: string; preferences?: Record<string, unknown> } | null;
+  /** The account the persisted data (sessions, drafts, devices, cached
+   *  conversations) belongs to; null when unknown (nothing saved yet, or
+   *  saved by a build before this one). */
+  accountUserId: string | null;
 
   // Data
   sessions: Map<string, WebSessionSummary>;
@@ -172,6 +176,7 @@ export interface AppActions {
   setStatus: (status: ConnectionStatus) => void;
   setAuth: (deviceId: string) => void;
   setUser: (user: AppState['user']) => void;
+  setAccountUserId: (userId: string) => void;
   setReconnectState: (attempts: number, nextDelayMs: number | null) => void;
 
   // Data
