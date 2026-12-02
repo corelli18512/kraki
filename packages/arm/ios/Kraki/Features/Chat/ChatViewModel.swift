@@ -226,10 +226,32 @@ final class ChatViewModel {
     /// The live card (draft + action slot) for the in-progress turn, if any.
     var card: MessageStore.SessionCard? {
         guard let card = appState?.messageStore.visibleCard(sessionId) else { return nil }
-        let hidden = Self.cardHiddenByQuestion(card, spine: filteredMessages) { id in
+        let spine = filteredMessages
+        let hidden = Self.cardHiddenByQuestion(card, spine: spine) { id in
             self.questions.contains { $0.id == id }
         }
-        return hidden ? nil : card
+        return hidden ? nil : Self.withoutToolsCarriedOverByAnswer(card, spine: spine,
+                                                                    answering: Self.answeringIDs(pendingInputsRaw))
+    }
+
+    /// The newest row is a question the user answered, and that answer's echo
+    /// has not landed yet (it can take seconds). The card's tool activity is
+    /// still from before the answer: the step the agent ran before asking
+    /// (Pi's `ask_user` is no step) or a tool running beside the question.
+    /// The echo opens the new card turn and clears it (`beginCardTurn`), so
+    /// drawn now it flashes as a live row under the answer. Draft words and a
+    /// permission still show (web ChatView `answerAwaitingEcho`).
+    static func withoutToolsCarriedOverByAnswer(_ card: MessageStore.SessionCard, spine: [ChatMessage],
+                                                answering: [String]) -> MessageStore.SessionCard {
+        guard let type = card.action?.type, isToolActivity(type),
+              let spec = spine.last(where: shouldRender)?.questionSpec, answering.contains(spec.id) else { return card }
+        var card = card
+        card.action = nil
+        return card
+    }
+
+    private static func isToolActivity(_ type: String) -> Bool {
+        type == "tool_start" || type == "tool_complete" || type == "tool_batch"
     }
 
     /// The live card has nothing of its own to say while the open question is
@@ -249,7 +271,7 @@ final class ChatViewModel {
     static func cardYieldsToQuestion(_ card: MessageStore.SessionCard) -> Bool {
         guard card.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard let type = card.action?.type else { return true }
-        return type == "tool_start" || type == "tool_complete" || type == "tool_batch"
+        return isToolActivity(type)
     }
 
     /// Rows newer than the window already stored on this device (local

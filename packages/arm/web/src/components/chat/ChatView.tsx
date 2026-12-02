@@ -11,7 +11,7 @@ import { useOutbox, outbox } from '../../lib/chat/outbox';
 import { openQuestions, payloadOf, rowKey, seqOf, spineRows } from '../../lib/chat/spine';
 import { isSpineMessage, messageProvider } from '../../lib/message-provider';
 import { wsClient } from '../../lib/ws-client';
-import type { ChatMessage } from '../../types/store';
+import type { ChatMessage, SessionCard } from '../../types/store';
 import { Bubble, LIVE_KEY, rowSide, type BubbleContext, type ChatRow } from './Bubble';
 import { Composer, composerIntent, composerTarget, type ComposerHandle, type ComposerIntent } from './Composer';
 import type { PermissionDecision } from './ActionSlot';
@@ -54,6 +54,10 @@ export function highestSeq(messages: ChatMessage[]): number {
     if (Number.isInteger(s) && s > high) high = s;
   }
   return high;
+}
+
+function isToolActivity(action: SessionCard['action']): boolean {
+  return action?.type === 'tool_start' || action?.type === 'tool_complete' || action?.type === 'tool_batch';
 }
 
 export interface ChatViewProps {
@@ -101,7 +105,7 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
   // catches up. Do not draw it beneath an older cached conversation tail.
   const cardCaughtUp = historyCaughtUpThrough >= cardHoldUntil
     || messages.some((m) => isSpineMessage(m) && seqOf(m) >= cardHoldUntil);
-  const card = cardCaughtUp ? rawCard : undefined;
+  const caughtUpCard = cardCaughtUp ? rawCard : undefined;
   // Performance data (open.summary / ready.summary): what is on screen now.
   useEffect(() => {
     if (diag.stability.wantsConversationUpdates) diag.stability.conversationRendered(sessionId, maxSeq, lastSeq ?? 0, messages.length > 0);
@@ -121,6 +125,17 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
     () => openQuestions(messages, pendingAnswerTo, atHead, withdrawn),
     [messages, answerKey, atHead, withdrawn, i18n.language],
   );
+
+  // The newest row is a question answered by an answer whose echo has not
+  // landed yet (a landed answer would be a row after it). The card's tool
+  // activity is still from before the answer: the step the agent ran before
+  // asking (Pi's ask_user is no step) or a tool running beside the question.
+  // The echo opens the new card turn and clears it, so drawn now it flashes
+  // under the answer. Draft words and a permission still show (Mac/iPhone
+  // ChatViewModel.withoutToolsCarriedOverByAnswer).
+  const answerAwaitingEcho = spine.at(-1)?.question?.state === 'answered';
+  const card = useMemo(() => (caughtUpCard && answerAwaitingEcho && isToolActivity(caughtUpCard.action)
+    ? { ...caughtUpCard, action: null } : caughtUpCard), [caughtUpCard, answerAwaitingEcho]);
 
   const isCompacting = session?.state === 'compacting' || runtime?.status === 'compacting';
   const sessionActive = session?.state === 'active' || isCompacting;
