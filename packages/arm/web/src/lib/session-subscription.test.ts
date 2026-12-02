@@ -236,6 +236,33 @@ describe('SessionSubscriptionController', () => {
     controller.onSessionList('T1');
     expect(sends).toHaveLength(1); // disconnected host does not send
   });
+
+  it('resync re-asks the confirmed desired session at once, and only that one', async () => {
+    const { controller, sends, requestIds } = setup();
+    controller.onSessionList('T1'); controller.setDesired('A'); await Promise.resolve();
+    controller.resync('A'); // in flight: its ACK brings the snapshot
+    expect(sends).toEqual([['T1', 'A']]);
+    controller.onAck(ack('T1', 'A', requestIds[0]));
+    controller.resync('B');
+    expect(sends).toEqual([['T1', 'A']]);
+    controller.resync('A');
+    expect(controller.acceptsLive('A')).toBe(false);
+    expect(sends).toEqual([['T1', 'A'], ['T1', 'A']]);
+    controller.onAck(ack('T1', 'A', requestIds[1]));
+    expect(controller.liveReady).toBe(true);
+  });
+
+  it('resync recovers an ACK whose snapshot failed to apply', () => {
+    const { controller, sends, requestIds, applySnapshot } = setup();
+    controller.onSessionList('T1'); controller.setDesired('A');
+    applySnapshot.mockImplementationOnce(() => { throw new Error('Maximum update depth exceeded'); });
+    expect(() => controller.onAck(ack('T1', 'A', requestIds[0]))).toThrow();
+    expect(controller.liveReady).toBe(false);
+    controller.resync('A');
+    expect(sends).toEqual([['T1', 'A'], ['T1', 'A']]);
+    controller.onAck(ack('T1', 'A', requestIds[1]));
+    expect(controller.liveReady).toBe(true);
+  });
 });
 
 describe('SessionSubscriptionController with the desktop local link', () => {

@@ -247,6 +247,7 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
     return () => observer.disconnect();
   }, [showHistoryStatus, sessionId]);
   const [upTarget, setUpTarget] = useState<string | null>(null);
+  const upTargetRef = useRef<string | null>(null);
   const composerRef = useRef<ComposerHandle>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const [windowSize, setWindowSize] = useState(WINDOW_START);
@@ -412,6 +413,12 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
       const row = byKey.get(key);
       if (row && rowSide(row) === 'agent') target = key;
     }
+    // Only a changed target is an update: this runs after every row commit, and
+    // re-setting an equal value still schedules a render. During a burst of
+    // deltas (catch-up after an offline gap) that render chained onto every
+    // commit until React threw "Maximum update depth exceeded" (#185).
+    if (target === upTargetRef.current) return;
+    upTargetRef.current = target;
     setUpTarget(target);
   }, []);
   useEffect(() => { measureUp(); }, [visibleRows, measureUp]);

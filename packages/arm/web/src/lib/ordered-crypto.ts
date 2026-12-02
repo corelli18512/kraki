@@ -11,6 +11,10 @@ interface Entry {
 export class OrderedCrypto {
   private domains = new Map<string, Entry[]>();
 
+  /** `onDeliveryFailed` hears a delivered value whose consumer threw: what it
+   *  changed may be half-applied, so the owner can resynchronise it. */
+  constructor(private readonly onDeliveryFailed?: (value: unknown, error: unknown) => void) {}
+
   run<T>(domain: string, work: () => Promise<T>, deliver: (value: T | null) => void, cancel?: () => void): void {
     const settle = this.admit(domain, deliver, cancel);
     // Both synchronous failure and rejected crypto advance the same admission slot.
@@ -31,7 +35,10 @@ export class OrderedCrypto {
         const { deliver, value } = next;
         next.deliver = next.cancel = next.value = undefined;
         // Consumer errors must not strand successors or reject an unobserved promise.
-        try { deliver?.(value); } catch (error) { console.error('Ordered crypto delivery failed', error); }
+        try { deliver?.(value); } catch (error) {
+          console.error('Ordered crypto delivery failed', error);
+          try { this.onDeliveryFailed?.(value, error); } catch (hookError) { console.error('Ordered crypto recovery failed', hookError); }
+        }
       }
       if (queue.length === 0 && this.domains.get(domain) === queue) this.domains.delete(domain);
     };
