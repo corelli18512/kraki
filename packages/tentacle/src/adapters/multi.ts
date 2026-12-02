@@ -148,8 +148,14 @@ export interface MultiAgentAdapterOptions {
   detectAgents?: () => Promise<AgentId[]>;
 }
 
-const NO_AGENTS_MESSAGE = 'No coding agents available. Install Copilot CLI (gh auth login) '
-  + 'or Claude Code, pi, or Codex CLI to get started.';
+/** Names the PATH that was searched: a service (systemd, launchd) runs with a
+ *  shorter PATH than the user's shell, so agents installed with nvm or in
+ *  ~/.local/bin are not found there (QA p4 F6). */
+export function noAgentsMessage(path = process.env.PATH ?? ''): string {
+  return 'No coding agent found on the PATH Kraki runs with. Install Claude Code, Codex, GitHub Copilot CLI or Pi; '
+    + 'if one is installed (for example with nvm), start Kraki with a PATH that includes it. '
+    + `PATH=${path}`;
+}
 
 /**
  * Build the adapter for one agent (not started). Shared by the daemon and by
@@ -214,11 +220,11 @@ export class MultiAgentAdapter extends AgentAdapter {
     };
     const ids = this.opts.agentIds ?? await this.detectAgents();
     if (ids.length === 0) {
-      if (this.opts.agentIds) throw new Error(NO_AGENTS_MESSAGE);
+      if (this.opts.agentIds) throw new Error(noAgentsMessage());
       // Detection can fail transiently at login (PATH/shell env not ready, an
       // agent being installed or updated). Keep looking instead of running
       // agent-less until the user restarts the daemon.
-      logger.warn({ err: NO_AGENTS_MESSAGE }, 'No coding agents detected; re-detecting in the background');
+      logger.warn({ err: noAgentsMessage() }, 'No coding agents detected; re-detecting in the background');
       this.redetecting = true;
       this.scheduleAgentRetry(adapterOpts, 60_000);
       return;

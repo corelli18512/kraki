@@ -66,3 +66,17 @@ describe('MultiAgentAdapter startup detection', () => {
     expect(detectAgents).toHaveBeenCalledTimes(1);
   });
 });
+
+// QA p4 F6: under systemd the agents installed with nvm were not on Kraki's
+// PATH, and nothing on the computer said so.
+describe('MultiAgentAdapter without any agent', () => {
+  it('says the agents must be on the PATH Kraki runs with, and which PATH that is', async () => {
+    vi.stubEnv('PATH', '/usr/bin:/bin');
+    try {
+      await expect(new MultiAgentAdapter({ agentIds: [] }).start())
+        .rejects.toThrow(/No coding agent found on the PATH Kraki runs with\..*PATH=\/usr\/bin:\/bin$/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
