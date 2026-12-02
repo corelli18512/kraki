@@ -329,6 +329,7 @@
 		54BEDCC04038283BD01E71E2 /* ChatUXRegressionTests+LiveReplyStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95B8BF27F1687547A42B563B /* ChatUXRegressionTests+LiveReplyStart.swift */; };
 		558691CB66E19DD90F699001 /* VoiceProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83BE65A70DC511EA8DBC81A3 /* VoiceProtocol.swift */; };
 		559C1A85C2F0FEB7A54BE831 /* AppColorScheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E80769CD696851C28434036 /* AppColorScheme.swift */; };
+		55A2C5E391466F11506D0E63 /* SignOutSignInOptionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C72072691997BB0C4FD7547 /* SignOutSignInOptionsTests.swift */; };
 		56967B5F531D2C85F18FF8C4 /* SessionPendingPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE07323D3B27AC8EA6814441 /* SessionPendingPreview.swift */; };
 		56FB3ED616BE7D72DFB31261 /* SessionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DF461DDEA102ED1927719DE /* SessionStoreTests.swift */; };
 		571550F8B2CBE27A60D19776 /* UsageRefreshButtonVisibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0926A29A64DD6B50DBD661 /* UsageRefreshButtonVisibilityTests.swift */; };
@@ -1098,6 +1099,7 @@
 		3C21991B382385639B9398E8 /* MessageStore+CardTurn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MessageStore+CardTurn.swift"; sourceTree = "<group>"; };
 		3C53C8A022BE56BE5CC38B95 /* ChatTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTable.swift; sourceTree = "<group>"; };
 		3C568CFF12F4C661F328D4DA /* Kraki.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Kraki.entitlements; sourceTree = "<group>"; };
+		3C72072691997BB0C4FD7547 /* SignOutSignInOptionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignOutSignInOptionsTests.swift; sourceTree = "<group>"; };
 		3C8B3E613E598F2D688BE4DE /* ProtocolTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolTypes.swift; sourceTree = "<group>"; };
 		3D03C9BE20F8F95D518BC3CC /* IOSHTMLArtifactPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSHTMLArtifactPreview.swift; sourceTree = "<group>"; };
 		3D13B91E51ADE577A38183ED /* ArchiveE2EUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveE2EUITests.swift; sourceTree = "<group>"; };
@@ -2511,6 +2513,7 @@
 				5D5EBB043B756B3865EC3CF0 /* SessionTimeFormatterTests.swift */,
 				512A716A740A3B052A2C27C1 /* SessionTitleEditTests.swift */,
 				95CD84F4679E6DD7D25A1068 /* SettingsAccessibilityTests.swift */,
+				3C72072691997BB0C4FD7547 /* SignOutSignInOptionsTests.swift */,
 				50E35AD5263921130DD1A18D /* StabilityTrackerTests.swift */,
 				6D70BEF1C8BD98BD2DA11BC5 /* StaleToolUnderAnswerTests.swift */,
 				46FAD598FE27CA110A28CF20 /* SteerPlacementListShots.swift */,
@@ -3136,6 +3139,7 @@
 				E1D2D06CD8EAD7DBBADD52D8 /* SessionTimeFormatterTests.swift in Sources */,
 				D542BDD1EC43A9C367246F0A /* SessionTitleEditTests.swift in Sources */,
 				D556BB3CB46B7B2B7062FFB3 /* SettingsAccessibilityTests.swift in Sources */,
+				55A2C5E391466F11506D0E63 /* SignOutSignInOptionsTests.swift in Sources */,
 				0313E21470C38A392FB20B51 /* StabilityTrackerTests.swift in Sources */,
 				7E899CF593F2D9A5E7503E80 /* StaleToolUnderAnswerTests.swift in Sources */,
 				135E3AA61778C42CFAF4ADAC /* SteerPlacementListShots.swift in Sources */,
