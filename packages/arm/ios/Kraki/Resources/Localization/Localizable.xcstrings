@@ -5039,6 +5039,16 @@
     "https://app.kraki.chat/?…" : {
       "shouldTranslate" : false
     },
+    "ICP Filing Number" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ICP 备案号"
+          }
+        }
+      }
+    },
     "Identity" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7551,6 +7561,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开报告预览"
+          }
+        }
+      }
+    },
+    "Opens the MIIT filing website." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开工信部备案查询网站。"
           }
         }
       }

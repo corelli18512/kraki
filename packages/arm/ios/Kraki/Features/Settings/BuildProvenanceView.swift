@@ -46,10 +46,18 @@ struct AboutBuildSection: View {
     var version: String
     var relayVersion: String
     var buildInfo: BuildInfo = .current
+    /// `auth_ok.user.region` of the signed-in account (nil when signed out).
+    var accountRegion: String?
+    var storefront: StorefrontCountrySource = .live
+    @State private var storefrontCountryCode: String?
 
     var body: some View {
         Section {
             LabeledContent("Kraki for iPhone", value: version)
+                .task { await storefront.follow { storefrontCountryCode = $0 } }
+            if ICPFiling.isShown(storefrontCountryCode: storefrontCountryCode, accountRegion: accountRegion) {
+                ICPFilingRow()
+            }
             BuildProvenanceView(info: buildInfo)
         } header: {
             HStack(spacing: 8) {

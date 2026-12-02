@@ -7,6 +7,7 @@ import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
+    var storefront: StorefrontCountrySource = .live
 
     @AppStorage("colorScheme") private var selectedScheme: AppColorScheme = .system
     @State private var pushToggle: Bool = false
@@ -277,7 +278,8 @@ struct SettingsView: View {
     // MARK: - About Kraki (app + relay version, logo-and-name in header)
 
     private var aboutSection: some View {
-        AboutBuildSection(version: appVersion, relayVersion: appState.relayVersion ?? "—")
+        AboutBuildSection(version: appVersion, relayVersion: appState.relayVersion ?? "—",
+                          accountRegion: appState.user?.region, storefront: storefront)
     }
 
     // MARK: - Rate Kraki + Report an issue (standalone two-button section)
