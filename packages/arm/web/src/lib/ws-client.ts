@@ -791,6 +791,12 @@ export class KrakiWSClient {
     return features ? features.has('idempotent_input') : undefined;
   }
 
+  /** The Tentacle on the local link, if it greeted this app in this run. */
+  private linkedTentacleGreeted(): string | undefined {
+    const linked = this.localLink?.linkedTentacleId;
+    return linked && this.deviceFeatures.has(linked) ? linked : undefined;
+  }
+
   private onTentacleGreeting(greeting: { deviceId: string; payload?: { features?: unknown } }) {
     const raw = greeting.payload?.features;
     // A greeting without `features` says nothing about them (some Tentacle
@@ -1588,6 +1594,9 @@ export class KrakiWSClient {
         processAuthOk(msg, this.transport.url, {
           setStoredDeviceId: (id) => { this.transport.storedDeviceId = id; },
           drainEncryptedQueue: () => this.drainEncryptedQueue(),
+          // This PC's Tentacle greets once per local link and ignores a linked
+          // app's device_joined: a greeting it sent on this link still stands.
+          greetingStandsFor: this.linkedTentacleGreeted(),
         });
         if (this.desktopSignInFingerprint) {
           // The next launch signs in with this device while the built-in

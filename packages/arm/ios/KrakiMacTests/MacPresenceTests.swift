@@ -252,6 +252,51 @@ final class MacPresenceTests: XCTestCase {
         XCTAssertEqual(app.devicePresence("phone"), .online)
     }
 
+    /// 2026-12-02: the edge relay restarted, this Mac's Head connection was
+    /// replaced while its local link stayed up, and this Mac's own computer
+    /// stayed amber for good: its Tentacle greets once per link and a linked
+    /// app's `device_joined` changes nothing for it.
+    func testThisMacsComputerOnTheLocalLinkKeepsItsGreetingThroughAHeadReconnect() throws {
+        // The test host must never reach the real Tentacle on this Mac.
+        setenv("KRAKI_LOCAL_LINK", "0", 1)
+        defer { unsetenv("KRAKI_LOCAL_LINK") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kraki-link-greeting-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func makeApp(_ name: String) throws -> AppState {
+            AppState(testDatabase: try MessageDatabase(databaseURL: root.appendingPathComponent("\(name).sqlite")))
+        }
+        func device(_ id: String, _ role: DeviceRole) -> DeviceSummary {
+            DeviceSummary(id: id, name: id, role: role, kind: .desktop, publicKey: nil,
+                          encryptionKey: nil, online: true, lastSeen: nil, createdAt: nil)
+        }
+        let list = [device("mac", .tentacle), device("box", .tentacle), device("self", .app)]
+        func signIn(_ app: AppState) {
+            app.onAuthenticated(deviceId: "self", user: nil, devices: list, githubClientId: nil, relayVersion: nil)
+        }
+        let app = try makeApp("a")
+        signIn(app)
+        XCTAssertEqual(app.devicePresence("mac"), .awaitingGreeting)
+        app.linkLocallyForTesting("mac")
+        // Both greet (as MessageRouter.handleDeviceGreeting stores a greeting).
+        for id in ["mac", "box"] {
+            app.deviceStore.setDeviceFeatures(id, features: ["idempotent_input"])
+            app.deviceStore.markGreeted(id)
+        }
+        XCTAssertEqual(app.devicePresence("mac"), .online)
+        signIn(app) // a new Head connection, the link still up
+        XCTAssertEqual(app.devicePresence("mac"), .online, "greeted on the link that stayed up")
+        XCTAssertEqual(app.devicePresence("box"), .awaitingGreeting, "a computer reached through the Head greets again")
+        app.linkLocallyForTesting(nil)
+        signIn(app)
+        XCTAssertEqual(app.devicePresence("mac"), .awaitingGreeting, "link down: its next greeting is awaited again")
+
+        // Linked, but no greeting from it in this process yet: amber.
+        let fresh = try makeApp("b")
+        fresh.linkLocallyForTesting("mac")
+        signIn(fresh)
+        XCTAssertEqual(fresh.devicePresence("mac"), .awaitingGreeting)
+    }
+
     func testOnlyBrokenStatesNeedFixing() {
         XCTAssertTrue(MacOnlineStatus.needsLoginItems.needsFixing)
         XCTAssertTrue(MacOnlineStatus.problem("x").needsFixing)

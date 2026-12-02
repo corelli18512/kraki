@@ -177,6 +177,8 @@ export function processAuthOk(
   deps: {
     setStoredDeviceId: (id: string) => void;
     drainEncryptedQueue: () => void;
+    /** This PC's Tentacle that greeted this app on a local link still up. */
+    greetingStandsFor?: string;
   },
 ): void {
   const store = getStore();
@@ -197,7 +199,7 @@ export function processAuthOk(
   }
   // Clear transient state that may be stale from previous connection
   store.clearTransientState();
-  store.setDevices(msg.devices);
+  store.setDevices(msg.devices, { greetingStandsFor: deps.greetingStandsFor });
   // Save device for return visits
   saveStoredDevice({ relay: transportUrl, deviceId: msg.deviceId });
   deps.setStoredDeviceId(msg.deviceId);

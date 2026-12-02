@@ -262,7 +262,15 @@ final class DeviceStore {
 
     // MARK: - Device CRUD
 
-    func setDevices(_ list: [DeviceSummary]) {
+    /// `greetingStandsFor`: a computer that will not greet again for this
+    /// list — this Mac's own Tentacle on a local link that stayed up while the
+    /// Head connection was replaced (it greets once per link and ignores a
+    /// linked app's `device_joined`). If it already greeted this app in this
+    /// process, it stays green instead of amber for good.
+    func setDevices(_ list: [DeviceSummary], greetingStandsFor stillGreeted: String? = nil) {
+        let keepGreeted = stillGreeted.flatMap { id in
+            devices[id]?.online == true && !pendingGreetingIds.contains(id) && deviceFeatures[id] != nil ? id : nil
+        }
         let qrVerified = keyPins.verifyPendingQR(against: list)
         // The list comes from the relay: a duplicate id must not trap.
         devices = Dictionary(list.map { ($0.id, keyPins.apply($0)) }, uniquingKeysWith: { _, latest in latest })
@@ -272,6 +280,7 @@ final class DeviceStore {
         // session. Offline devices don't need to be tracked because
         // `isDeviceOnline=false` short-circuits the connecting check.
         pendingGreetingIds = Set(list.filter(Self.awaitsGreeting).map(\.id))
+        if let keepGreeted { pendingGreetingIds.remove(keepGreeted) }
         scheduleSave()
     }
 
