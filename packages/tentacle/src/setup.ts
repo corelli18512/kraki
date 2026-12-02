@@ -326,7 +326,7 @@ async function githubDeviceFlow(clientId: string): Promise<{ token: string; user
   console.log(chalk.dim(`    ${opened ? 'Opened' : 'Open'} ${link(data.verification_uri, data.verification_uri)}${opened ? ' in your browser.' : ' in a browser.'}`));
   console.log('');
 
-  const spinner = ora({ text: 'Waiting for you to approve Kraki on GitHub…', indent: 4 }).start();
+  const spinner = ora({ text: `Waiting for you to approve Kraki on GitHub…  ${chalk.dim('(Ctrl-C to cancel)')}`, indent: 4 }).start();
   let interval = (data.interval ?? 5) * 1000;
   const deadline = Date.now() + data.expires_in * 1000;
 
