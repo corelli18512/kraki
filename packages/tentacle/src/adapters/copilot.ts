@@ -762,8 +762,14 @@ export class CopilotAdapter extends AgentAdapter {
       // beat us.
       entry.turn.abort();
       broadcastPendingResolutions(this, sessionId);
-      await entry.session.abort();
-      logger.debug({ sessionId }, 'session aborted');
+      // SDK 2 throws where SDK 1 returned success:false (e.g. nothing to
+      // abort): Stop must still settle the turn, never reject.
+      try {
+        await entry.session.abort();
+        logger.debug({ sessionId }, 'session aborted');
+      } catch (err) {
+        logger.warn({ sessionId, err: (err as Error).message }, 'copilot refused the abort');
+      }
     }
   }
 

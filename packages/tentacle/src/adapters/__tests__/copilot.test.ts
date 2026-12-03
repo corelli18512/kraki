@@ -759,6 +759,14 @@ describe('CopilotAdapter', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
+    it('an abort the SDK refuses (SDK 2 throws where SDK 1 returned success:false) does not reject', async () => {
+      await adapter.start();
+      const { sessionId } = await adapter.createSession({});
+      await adapter.sendMessage(sessionId, 'do something');
+      mockSessions[0].abort.mockRejectedValueOnce(new Error('Session not found'));
+      await expect(adapter.abortSession(sessionId)).resolves.toBeUndefined();
+    });
+
     it('does not throw when callbacks are null', async () => {
       await adapter.start();
       await adapter.createSession({});
