@@ -153,7 +153,7 @@ struct BuiltInSetupView: View {
                 onFinished()
             }
             if Self.startsDaemonOnEntering(step, from: previous, runnerPhase: runner.phase) {
-                Task { await tentacleCLI.startDaemon() }
+                Task { await tentacleCLI.startDaemonAfterTerminalSignIn() }
             }
         }
         .onChange(of: runner.phase) { _, phase in
@@ -215,13 +215,15 @@ struct BuiltInSetupView: View {
         onFinished()
     }
 
-    /// The background step starts this Mac's Kraki when setup reaches it
-    /// while shown, not only when the window opens on it (`.task`): signed in
-    /// from Terminal (`kraki setup`) while setup was on Sign in, it showed
-    /// "Bringing this Mac online…" and never registered the job (f2 #3).
+    /// Signed in from Terminal (`kraki setup`) while setup was on Sign in,
+    /// setup showed "Bringing this Mac online…" and never registered the job
+    /// (f2 #3): moving from Sign in to the background step starts this Mac's
+    /// Kraki. Only from Sign in: setup also falls back from done to the
+    /// background step when the user takes this Mac offline (Go Offline) or
+    /// the daemon briefly restarts, and that must not start it again.
     /// A sign-in in setup starts it itself (runner `.done`).
     static func startsDaemonOnEntering(_ step: Step, from previous: Step, runnerPhase: TentacleSetupRunner.Phase) -> Bool {
-        guard step == .background, previous != .background else { return false }
+        guard step == .background, previous == .signIn else { return false }
         switch runnerPhase {
         case .idle, .failed: return true
         default: return false

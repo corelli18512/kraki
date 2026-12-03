@@ -410,9 +410,9 @@ final class TentacleCLIManager {
                 }
             }
             notRunningVerdict = Self.registeredButNotRunningState(
-                down: down, launchdDomainStuck: stuck,
-                sinceReRegister: reRegisteredAt.map { now.timeIntervalSince($0) },
-                lastExitCode: await jobLastExitCode(down: down, now: now)
+                down: down, launchdDomainStuck: stuck, sinceReRegister: reRegisteredAt.map { now.timeIntervalSince($0) },
+                lastExitCode: await jobLastExitCode(down: down, now: now),
+                daemonRanWhileDown: daemonRan(within: down, now: now)
             )
         } else {
             // Running, or not registered to run: the next stretch down starts
@@ -839,11 +839,14 @@ extension TentacleCLIManager {
     /// (it was shown as a plain "offline" forever, e.g. launchd "spawn
     /// failed" exit 78 after the app was renamed or moved).
     nonisolated static func registeredButNotRunningState(
-        down: TimeInterval, launchdDomainStuck: Bool, sinceReRegister: TimeInterval?, lastExitCode: Int? = nil
+        down: TimeInterval, launchdDomainStuck: Bool, sinceReRegister: TimeInterval?, lastExitCode: Int? = nil,
+        daemonRanWhileDown: Bool = false
     ) -> DaemonState {
         if launchdDomainStuck, down > launchdStuckGrace { return .error(launchdStuckMessage) }
         let pastReRegister = (sinceReRegister ?? .infinity) > reRegisterGrace
-        if lastExitCode == launchdSpawnFailedExitCode, down > helperNotOpenedGrace, pastReRegister {
+        // The worker exits 78 itself too (no config, this Mac removed from
+        // the account): then it ran and logged why, and a restart won't help.
+        if lastExitCode == launchdSpawnFailedExitCode, !daemonRanWhileDown, down > helperNotOpenedGrace, pastReRegister {
             return .error(helperNotOpenedMessage)
         }
         guard down > builtInStartGrace, pastReRegister else { return .stopped }
@@ -853,6 +856,29 @@ extension TentacleCLIManager {
     /// Restarting the Mac is the next step (the couldn't-start card offers it).
     nonisolated static func restartFixes(_ message: String) -> Bool {
         message == launchdStuckMessage || message == helperNotOpenedMessage
+    }
+
+    /// Signed in from Terminal while setup showed Sign in (f2 #3): start this
+    /// Mac's Kraki, unless that sign-in came with its own daemon. Install
+    /// state is otherwise only read at launch: a separately installed CLI
+    /// whose `kraki setup` installed its daemon now makes setup ask which one
+    /// should run Kraki. And a daemon that already runs (the CLI's, which
+    /// `startBuiltIn` would not take for the app's own) gets no second one
+    /// beside it under the same device id.
+    func startDaemonAfterTerminalSignIn() async {
+        await refreshInstallState()
+        await refreshDaemonState()
+        guard Self.startsAfterTerminalSignIn(ownerChoicePending: ownerChoicePending, daemonState: daemonState) else {
+            KLog.diag("[Tentacle] signed in from Terminal; not starting: owner choice \(ownerChoicePending), daemon \(daemonState)")
+            return
+        }
+        await startDaemon()
+    }
+
+    nonisolated static func startsAfterTerminalSignIn(ownerChoicePending: Bool, daemonState: DaemonState) -> Bool {
+        guard !ownerChoicePending else { return false }
+        if case .running = daemonState { return false }
+        return true
     }
 
     /// Quit Kraki and go offline: stop the daemon and never start it again
@@ -875,6 +901,17 @@ extension TentacleCLIManager {
         }
         jobExitCheck = (now, code)
         return code
+    }
+
+    /// The helper itself ran while the job was down: the worker writes its
+    /// run record (`daemon-run.json`) at every start, and launchd restarts a
+    /// worker that exits every `ThrottleInterval` (10 s).
+    private func daemonRan(within down: TimeInterval, now: Date) -> Bool {
+        guard down > Self.helperNotOpenedGrace else { return false }
+        let record = builtIn.krakiHome.appendingPathComponent("daemon-run.json").path
+        guard let written = (try? FileManager.default.attributesOfItem(atPath: record))?[.modificationDate] as? Date
+        else { return false }
+        return now.timeIntervalSince(written) <= down
     }
 
     /// Try Again after the built-in job failed to come up: repair the

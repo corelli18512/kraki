@@ -462,6 +462,15 @@ final class BuiltInTentacleTests: XCTestCase {
         XCTAssertEqual(state(down: 46, sinceReRegister: 10, exit: 78), .stopped, "the re-register gets its time first")
         XCTAssertEqual(state(down: 30, exit: 78), .stopped)
         XCTAssertEqual(state(down: 46, exit: 1), .stopped, "another exit keeps the slow-start grace")
+        // The worker exits 78 itself (no config, this Mac removed from the
+        // account): it ran and logged why, so no "restart your Mac".
+        let ranItself = TentacleCLIManager.registeredButNotRunningState(
+            down: 46, launchdDomainStuck: false, sinceReRegister: 31, lastExitCode: 78, daemonRanWhileDown: true)
+        XCTAssertEqual(ranItself, .stopped)
+        XCTAssertEqual(
+            TentacleCLIManager.registeredButNotRunningState(
+                down: 91, launchdDomainStuck: false, sinceReRegister: 31, lastExitCode: 78, daemonRanWhileDown: true),
+            .error(TentacleCLIManager.helperDidNotStartMessage), "the generic card, with Show Logs")
         XCTAssertEqual(state(down: 91, exit: nil), .error(TentacleCLIManager.helperDidNotStartMessage))
         XCTAssertTrue(TentacleCLIManager.restartFixes(TentacleCLIManager.helperNotOpenedMessage))
         XCTAssertTrue(TentacleCLIManager.restartFixes(TentacleCLIManager.launchdStuckMessage))
@@ -486,17 +495,49 @@ final class BuiltInTentacleTests: XCTestCase {
     /// f2 #3: signed in from Terminal (`kraki setup`) while setup showed Sign
     /// in, setup moved to "Bringing this Mac online…" but nothing started the
     /// job (no SMAppService registration for minutes, `kraki status`:
-    /// stopped). Reaching the background step now starts it; a sign-in in
-    /// setup starts it itself.
+    /// stopped). Moving from Sign in to the background step now starts it; a
+    /// sign-in in setup starts it itself. Only from Sign in: Go Offline (or a
+    /// brief daemon restart) while setup shows its last step moves it back
+    /// from done to the background step, and starting there undid Go Offline
+    /// at once.
     func testReachingTheBackgroundStepStartsThisMacsKraki() {
         typealias V = BuiltInSetupView
-        XCTAssertTrue(V.startsDaemonOnEntering(.background, from: .signIn, runnerPhase: .idle))
-        XCTAssertTrue(V.startsDaemonOnEntering(.background, from: .detecting, runnerPhase: .idle))
+        // Signed in from Terminal: the config appears while setup shows Sign in.
+        let signedInFromTerminal = (from: step(configured: false, daemon: .stopped), to: step(daemon: .stopped))
+        XCTAssertEqual(signedInFromTerminal.from, .signIn)
+        XCTAssertEqual(signedInFromTerminal.to, .background)
+        XCTAssertTrue(V.startsDaemonOnEntering(signedInFromTerminal.to, from: signedInFromTerminal.from, runnerPhase: .idle))
         XCTAssertTrue(V.startsDaemonOnEntering(.background, from: .signIn, runnerPhase: .failed(message: "x")))
         XCTAssertFalse(V.startsDaemonOnEntering(.background, from: .background, runnerPhase: .idle))
         XCTAssertFalse(V.startsDaemonOnEntering(.background, from: .signIn, runnerPhase: .done(username: "a")),
                        "setup's own sign-in starts it")
         XCTAssertFalse(V.startsDaemonOnEntering(.done, from: .background, runnerPhase: .idle))
+
+        // Go Offline: stopping, then stopped. A brief restart: starting.
+        let done = step(daemon: .running(pid: 1))
+        XCTAssertEqual(done, .done)
+        for daemon: TentacleCLIManager.DaemonState in [.stopping, .stopped, .starting] {
+            let fallBack = step(daemon: daemon)
+            XCTAssertEqual(fallBack, .background)
+            XCTAssertFalse(V.startsDaemonOnEntering(fallBack, from: done, runnerPhase: .idle),
+                           "\(daemon) after done is the user's Go Offline or a restart, not a new sign-in")
+        }
+        XCTAssertFalse(V.startsDaemonOnEntering(.background, from: .done, runnerPhase: .failed(message: "x")))
+        // Only a sign-in moves setup on to this step; the window opening on it starts it in `.task`.
+        XCTAssertFalse(V.startsDaemonOnEntering(.background, from: .detecting, runnerPhase: .idle))
+    }
+
+    /// After a Terminal sign-in, a separately installed CLI's `kraki setup`
+    /// may have installed and started its own daemon: ask which one should
+    /// run Kraki, and never start a second daemon beside a running one.
+    func testATerminalSignInStartsNoSecondDaemon() {
+        typealias M = TentacleCLIManager
+        XCTAssertTrue(M.startsAfterTerminalSignIn(ownerChoicePending: false, daemonState: .stopped))
+        XCTAssertTrue(M.startsAfterTerminalSignIn(ownerChoicePending: false, daemonState: .unknown))
+        XCTAssertFalse(M.startsAfterTerminalSignIn(ownerChoicePending: false, daemonState: .running(pid: 7)),
+                       "the CLI's daemon already runs under this device id")
+        XCTAssertFalse(M.startsAfterTerminalSignIn(ownerChoicePending: true, daemonState: .stopped),
+                       "setup asks which one should run Kraki first")
     }
 
     /// The idle pane swaps the composer for the couldn't-run card only for a
