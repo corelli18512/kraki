@@ -13,7 +13,7 @@ import { DesktopSetup } from '../components/desktop/DesktopSetup';
 import { StartSessionView } from '../components/sessions/NewSessionComposer';
 import { useNarrow } from '../hooks/useNarrow';
 import { useSessionListLoading } from '../hooks/useSessionListLoading';
-import { MAC_RELEASES_PAGE, isMacBrowser, resolveMacDmgUrl } from '../lib/macDownload';
+import { MAC_DOWNLOAD_URL, isMacBrowser } from '../lib/macDownload';
 import { isOfficialRelay } from '../lib/pairing-link';
 import { SettingsAlert } from '../components/layout/SettingsControls';
 
@@ -70,16 +70,7 @@ export function DashboardPage() {
     }
   }, []);
 
-  // Only asks GitHub for the newest DMG when the link is used, not on every
-  // load of the sign-in page (K-324).
   const onMac = isMacBrowser();
-  const downloadMac = useCallback(async (event: React.MouseEvent<HTMLAnchorElement>) => {
-    // Cmd/Ctrl/Shift/middle click keep the browser's own new-tab handling
-    // of the releases-page href.
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    window.location.href = await resolveMacDmgUrl();
-  }, []);
 
   // Kraki for Windows: set up the Kraki built into the app (like Kraki for Mac).
   if (desktop?.builtIn && (status === 'awaiting_login' || !desktopCredentials())) {
@@ -152,8 +143,7 @@ export function DashboardPage() {
 
         {onMac && (
           <a
-            href={MAC_RELEASES_PAGE}
-            onClick={(event) => { void downloadMac(event); }}
+            href={MAC_DOWNLOAD_URL}
             className="mt-6 text-xs text-text-muted underline-offset-2 hover:text-text-primary hover:underline animate-fade-up-d3"
           >
             {t('dashboard.downloadMac')}
