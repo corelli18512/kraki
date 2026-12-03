@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const FAKE = `#!${process.execPath}
+// Run as `node <fake> …` (see fakeChildProcesses).
+const FAKE = `
 const fs = require('node:fs');
 const path = require('node:path');
 const home = process.env.KRAKI_HOME;
@@ -39,34 +40,47 @@ if (cmd === 'status') {
 }
 `;
 
+const cp = require('node:child_process');
+
 /**
- * Run `fn` as on Windows: process.platform is win32, and reg, taskkill and
- * PowerShell are recorded fakes (taskkill /F ends the process at once; the
- * PowerShell sweep lists `sweep()`'s PIDs as this kraki.exe's daemons).
+ * BuiltInKraki runs its binary directly (execFile / spawn), as it runs the
+ * packaged kraki.exe. The fake is a Node script, which Windows cannot run by
+ * itself (every test failed on the Windows CI runner, QA win-retest N1), so
+ * each run of it becomes `node <fake> …` on every platform. On Windows (real,
+ * or faked by asWindows) reg, taskkill and PowerShell are recorded fakes, so
+ * no test touches this machine's login entries or processes: taskkill /F ends
+ * the process at once, and the PowerShell sweep lists `sweep()`'s PIDs as
+ * this kraki.exe's daemons. Returns the restore function.
  */
-async function asWindows(fn, { sweep = () => [] } = {}) {
-  const cp = require('node:child_process');
-  const realExecFile = cp.execFile;
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-  const calls = [];
+function fakeChildProcesses(bin, calls, sweep) {
+  const real = { execFile: cp.execFile, spawn: cp.spawn };
   cp.execFile = (file, args, opts, cb) => {
-    const done = typeof opts === 'function' ? opts : cb;
-    if (file === 'reg' || file === 'taskkill' || file === 'powershell.exe') {
+    if (file === bin) return real.execFile(process.execPath, [bin, ...args], opts, cb);
+    if (process.platform === 'win32' && (file === 'reg' || file === 'taskkill' || file === 'powershell.exe')) {
+      const done = typeof opts === 'function' ? opts : cb;
       calls.push([file, ...args].join(' '));
       let out = '';
       if (file === 'taskkill') { try { process.kill(Number(args[1]), 'SIGKILL'); } catch { /* gone */ } }
-      if (file === 'powershell.exe') out = sweep().map((pid) => `${pid}|${process.env.KRAKI_DESKTOP_TENTACLE}|kraki.exe __daemon-worker`).join('\r\n');
+      if (file === 'powershell.exe') out = sweep().map((pid) => `${pid}|${bin}|kraki.exe __daemon-worker`).join('\r\n');
       setTimeout(() => done(null, out, ''), 5);
       return { pid: 0 };
     }
-    return realExecFile(file, args, opts, cb);
+    return real.execFile(file, args, opts, cb);
   };
+  cp.spawn = (file, args, opts) => (file === bin
+    ? real.spawn(process.execPath, [bin, ...args], opts)
+    : real.spawn(file, args, opts));
+  return () => Object.assign(cp, real);
+}
+
+/** Run `fn` as on Windows: process.platform is win32 (see fakeChildProcesses). */
+async function asWindows(fn) {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { value: 'win32' });
   try {
-    return await fn(calls);
+    return await fn();
   } finally {
     Object.defineProperty(process, 'platform', platform);
-    cp.execFile = realExecFile;
     delete require.cache[require.resolve('../src/tentacle.cjs')];
   }
 }
@@ -81,14 +95,16 @@ async function until(check, ms = 10_000) {
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-function setup(statusMs) {
+function setup(statusMs, { sweep = () => [] } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'kraki-desktop-start-'));
-  const bin = path.join(home, 'kraki-fake');
-  fs.writeFileSync(bin, FAKE, { mode: 0o755 });
+  const bin = path.join(home, 'kraki-fake.js');
+  fs.writeFileSync(bin, FAKE);
   fs.writeFileSync(path.join(home, 'status-ms'), String(statusMs));
   fs.writeFileSync(path.join(home, 'config.json'), '{"relay":"wss://r","device":{"name":"pc","id":"dev_1"}}');
   process.env.KRAKI_HOME = home;
   process.env.KRAKI_DESKTOP_TENTACLE = bin;
+  const calls = [];
+  const restoreChildProcesses = fakeChildProcesses(bin, calls, sweep);
   delete require.cache[require.resolve('../src/tentacle.cjs')];
   const { BuiltInKraki } = require('../src/tentacle.cjs');
   const builtIn = new BuiltInKraki({ resourcesPath: home, appPath: '/Kraki', appVersion: 'test' });
@@ -96,9 +112,10 @@ function setup(statusMs) {
   const statusCalls = () => { try { return fs.readFileSync(path.join(home, 'status-calls'), 'utf8').length; } catch { return 0; } };
   const cleanup = () => {
     for (const pid of spawns()) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
-    fs.rmSync(home, { recursive: true, force: true });
+    restoreChildProcesses();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10 });
   };
-  return { home, builtIn, spawns, statusCalls, cleanup };
+  return { home, builtIn, calls, spawns, statusCalls, cleanup };
 }
 
 test('the app and its window bringing the PC online at the same time start one daemon', async () => {
@@ -212,14 +229,14 @@ test('bringing the PC online right after taking it offline starts it once', asyn
 });
 
 test('Windows: taking the PC offline while it is going online leaves no login entry', async () => {
-  await asWindows(async (calls) => {
+  await asWindows(async () => {
     const t = setup(300);
     try {
       const online = t.builtIn.enable();
       await sleep(50);
       await t.builtIn.disable({ keepOwnership: true });
       await online;
-      const runKey = calls.filter((c) => c.includes('Kraki Background'));
+      const runKey = t.calls.filter((c) => c.includes('Kraki Background'));
       assert.match(runKey.at(-1), /^reg delete /);
       assert.deepEqual(t.spawns(), []);
     } finally { t.cleanup(); }
@@ -246,7 +263,7 @@ test('a status check begun before disable() does not end the one after it', asyn
 // QA 2026-12 p2 review: on Windows every stop is taskkill /F, so the daemon
 // never removed its lock, and a start after its PID was reused could refuse.
 test('Windows: taking the PC offline removes the lock of the daemon it ended, without a PowerShell sweep', async () => {
-  await asWindows(async (calls) => {
+  await asWindows(async () => {
     const t = setup(50);
     try {
       await t.builtIn.enable();
@@ -254,10 +271,10 @@ test('Windows: taking the PC offline removes the lock of the daemon it ended, wi
       await until(() => fs.existsSync(path.join(t.home, 'status.json')));
       await t.builtIn.disable({ keepOwnership: true });
       assert.ok(!alive(daemon));
-      assert.ok(calls.includes(`taskkill /PID ${daemon} /T /F`));
+      assert.ok(t.calls.includes(`taskkill /PID ${daemon} /T /F`));
       assert.equal(fs.existsSync(path.join(t.home, 'daemon.lock')), false);
       // The lock names the daemon status.json records: no other to look for.
-      assert.equal(calls.filter((c) => c.startsWith('powershell.exe')).length, 0);
+      assert.equal(t.calls.filter((c) => c.startsWith('powershell.exe')).length, 0);
     } finally { t.cleanup(); }
   });
 });
@@ -266,18 +283,18 @@ test('Windows: a lock naming another live daemon: every daemon is looked for and
   const { spawn } = require('node:child_process');
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   try {
-    await asWindows(async (calls) => {
-      const t = setup(50);
+    await asWindows(async () => {
+      const t = setup(50, { sweep: () => [other.pid] });
       try {
         await t.builtIn.enable();
         await until(() => fs.existsSync(path.join(t.home, 'status.json')));
         // Another daemon (started by an older Kraki) holds the lock.
         fs.writeFileSync(path.join(t.home, 'daemon.lock'), `${other.pid}.other`);
         await t.builtIn.disable({ keepOwnership: true });
-        assert.equal(calls.filter((c) => c.startsWith('powershell.exe')).length, 1);
-        assert.ok(calls.includes(`taskkill /PID ${other.pid} /T /F`));
+        assert.equal(t.calls.filter((c) => c.startsWith('powershell.exe')).length, 1);
+        assert.ok(t.calls.includes(`taskkill /PID ${other.pid} /T /F`));
         assert.equal(fs.existsSync(path.join(t.home, 'daemon.lock')), false);
       } finally { t.cleanup(); }
-    }, { sweep: () => [other.pid] });
+    });
   } finally { try { other.kill('SIGKILL'); } catch { /* gone */ } }
 });
