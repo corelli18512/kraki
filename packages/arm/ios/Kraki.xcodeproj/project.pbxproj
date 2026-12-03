@@ -604,6 +604,7 @@
 		A7192DBBA7E4AFB150E1866B /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52600D1DB4C26BFEE585E45C /* LocalizationTests.swift */; };
 		A74895666BD875D86BAA234B /* MacChatScrollView+PresentationHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F35BF4EFDD993AB02E3CC0 /* MacChatScrollView+PresentationHealth.swift */; };
 		A75D9AFED81BD7B02653DDE9 /* CommandSender+DurableText.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED676C714352477F09920C60 /* CommandSender+DurableText.swift */; };
+		A77A621D60C73F6F8125AE8B /* LocalKrakiSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53E3417DB35FC2F9BFA18E4D /* LocalKrakiSignIn.swift */; };
 		A85802F86D9B6670A044F30F /* MacAutomationDriver+ScrollGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F66F02FC54FEF2B7BA7235 /* MacAutomationDriver+ScrollGate.swift */; };
 		A8B335C6DA269B0D6D329E6E /* MacHTMLArtifactSessionCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777F7D4F7A3097123915DEA8 /* MacHTMLArtifactSessionCache.swift */; };
 		A8BE2E53F2D843F20B5214F3 /* StabilityTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93E6558D2A227B1A0CB492A1 /* StabilityTracker.swift */; };
@@ -634,6 +635,7 @@
 		AED2EEE52613B3E5D0C8A542 /* MacAutomationDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5906FEF75EAE0DB111F19BD /* MacAutomationDriver.swift */; };
 		AF7953ABEEC72701AE83C546 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 447FC84D6CEC57ADB1D93CA5 /* AppDelegate.swift */; };
 		AFE7AC4B7D79600C5D42DDFA /* AccountUsageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63002D8A915925E8EDD9BB1 /* AccountUsageTests.swift */; };
+		B05DB0F3076FF31109AADAFB /* LocalKrakiSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53E3417DB35FC2F9BFA18E4D /* LocalKrakiSignIn.swift */; };
 		B0A4C64C0EA93D3B1CF2E49A /* SubagentE2EUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6768174EEA0053C78D413033 /* SubagentE2EUITests.swift */; };
 		B0A973C411C7934A08D68045 /* DeviceRenameRealStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B82370DBCCD7A32FAF235B67 /* DeviceRenameRealStackTests.swift */; };
 		B152A5034175B728B186EE0C /* TurnSpineProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B52AA4B3D7FFBB698F94CE9 /* TurnSpineProjection.swift */; };
@@ -1164,6 +1166,7 @@
 		536A40797EB974E34A4D51C7 /* MacScrollEdgeFadeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacScrollEdgeFadeTests.swift; sourceTree = "<group>"; };
 		53725A9D19063A94558FE9E8 /* DeviceUpdateSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceUpdateSection.swift; sourceTree = "<group>"; };
 		5397CE9AB925FCDD8531D41F /* AppState+VoiceInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+VoiceInput.swift"; sourceTree = "<group>"; };
+		53E3417DB35FC2F9BFA18E4D /* LocalKrakiSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalKrakiSignIn.swift; sourceTree = "<group>"; };
 		5437A18846D42371499BC0F6 /* KrakiNotification.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KrakiNotification.entitlements; sourceTree = "<group>"; };
 		544DBB9238CBF414DCD2DFA4 /* MacComposerPastePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacComposerPastePolicy.swift; sourceTree = "<group>"; };
 		5469FDA14AA91327B6DF4400 /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
@@ -1752,6 +1755,7 @@
 				9D7833645BC67CBB06D852F3 /* BackgroundSocketGrace.swift */,
 				41EB27413D7A5189B3C42D36 /* EncryptionHandler.swift */,
 				E7769239D4911C0C1F99ECFC /* ForegroundActivityReporter.swift */,
+				53E3417DB35FC2F9BFA18E4D /* LocalKrakiSignIn.swift */,
 				E2EFD5BF1FB2C036AFDC23BF /* LocalLinkClient.swift */,
 				654A17BD8AED96C7CD6AA7A5 /* MessageRouter.swift */,
 				17F9E82A9C961CEDB082953C /* MessageRouter+Devices.swift */,
@@ -3375,6 +3379,7 @@
 				758376169036CA38E392113D /* LocalAgentsCheck.swift in Sources */,
 				F7876F1F5FF548F7C05C0BE7 /* LocalAgentsPanel.swift in Sources */,
 				5EBF50BA43E1F185CF93A1E1 /* LocalAgentsWindow.swift in Sources */,
+				A77A621D60C73F6F8125AE8B /* LocalKrakiSignIn.swift in Sources */,
 				2143D1BEEE120B5F7CE950EB /* LocalLinkClient.swift in Sources */,
 				CB5335A6F0129A9A21088A72 /* LocalSessionSummary.swift in Sources */,
 				C88BC90C389AC1CC49D1B8F8 /* LoginView+macOS.swift in Sources */,
@@ -3683,6 +3688,7 @@
 				E22BA231CFC349EA61E2981F /* LocalAgentsCheck.swift in Sources */,
 				107F58C6EEF583A34A463123 /* LocalAgentsPanel.swift in Sources */,
 				E44838ABCB19A5FE0C34F666 /* LocalAgentsWindow.swift in Sources */,
+				B05DB0F3076FF31109AADAFB /* LocalKrakiSignIn.swift in Sources */,
 				95B50B1B58EE167D96ECAF54 /* LocalLinkClient.swift in Sources */,
 				87D91870B6D66F552948ADC1 /* LocalSessionSummary.swift in Sources */,
 				759AE50B2E38D95776D64D57 /* LoginView+macOS.swift in Sources */,
