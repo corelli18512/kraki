@@ -2,7 +2,7 @@
  *  that reports zero columns (ora computes Infinity lines to clear). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Writable } from 'node:stream';
-import { ora } from '../spinner.js';
+import { holdInterrupts, ora } from '../spinner.js';
 
 function tty(columns: number): NodeJS.WriteStream & { output: () => string } {
   let out = '';
@@ -80,6 +80,21 @@ describe('ora (zero-width safe)', () => {
       process.emit('SIGTERM');
       expect(exit).toHaveBeenCalledWith(143);
       expect(process.listenerCount('SIGTERM')).toBe(before);
+    });
+
+    it('inside holdInterrupts a spinner\'s Ctrl-C waits: one notice, and the CLI exits 130 at release', () => {
+      const before = process.listenerCount('SIGINT');
+      const notice = vi.fn();
+      const release = holdInterrupts(notice);
+      const s = ora({ text: 'Stopping daemon before update…', stream: tty(80) }).start();
+      process.emit('SIGINT');
+      process.emit('SIGINT');
+      expect(exit).not.toHaveBeenCalled();
+      expect(notice).toHaveBeenCalledTimes(1);
+      s.succeed('Updated');
+      release();
+      expect(exit).toHaveBeenCalledWith(130);
+      expect(process.listenerCount('SIGINT')).toBe(before);
     });
   });
 });

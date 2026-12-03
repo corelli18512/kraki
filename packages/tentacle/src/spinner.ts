@@ -1,4 +1,4 @@
-/** CLI spinners (ora) that cannot hang on a zero-width terminal and that Ctrl-C always ends. */
+/** CLI spinners (ora) that cannot hang on a zero-width terminal and that Ctrl-C ends (except inside holdInterrupts). */
 
 import createOra, { type Options, type Ora } from 'ora';
 
@@ -21,10 +21,36 @@ export function ora(options: Options): Ora {
 /** Exit codes for a CLI ended by a signal (128 + signal number). */
 const SIGNAL_EXIT_CODE = { SIGINT: 130, SIGTERM: 143 } as const;
 
+type ExitSignal = keyof typeof SIGNAL_EXIT_CODE;
+
+/** Set while holdInterrupts holds Ctrl-C / SIGTERM: spinners leave them to it. */
+let held: { signal: ExitSignal | null } | null = null;
+
+/**
+ * A step that must not stop half-way (`kraki update` from stopping the daemon
+ * until it runs again): until the returned release is called, Ctrl-C and
+ * SIGTERM do not end the CLI, spinners included. `onInterrupt` tells the user
+ * once. Release exits with the signal's code (130 / 143) if one came.
+ */
+export function holdInterrupts(onInterrupt: () => void): () => void {
+  const state: { signal: ExitSignal | null } = { signal: null };
+  held = state;
+  const handlers = Object.fromEntries((Object.keys(SIGNAL_EXIT_CODE) as ExitSignal[]).map((signal) => [signal, () => {
+    if (state.signal === null) onInterrupt();
+    state.signal ??= signal;
+  }])) as Record<ExitSignal, () => void>;
+  for (const [signal, handler] of Object.entries(handlers)) process.on(signal, handler);
+  return () => {
+    for (const [signal, handler] of Object.entries(handlers)) process.removeListener(signal, handler);
+    if (held === state) held = null;
+    if (state.signal) process.exit(SIGNAL_EXIT_CODE[state.signal]);
+  };
+}
+
 function exitOnInterrupt(spinner: Ora): Ora {
   const handlers = {
-    SIGINT: () => { spinner.fail('Cancelled.'); process.exit(SIGNAL_EXIT_CODE.SIGINT); },
-    SIGTERM: () => { spinner.stop(); process.exit(SIGNAL_EXIT_CODE.SIGTERM); },
+    SIGINT: () => { if (held) return; spinner.fail('Cancelled.'); process.exit(SIGNAL_EXIT_CODE.SIGINT); },
+    SIGTERM: () => { if (held) return; spinner.stop(); process.exit(SIGNAL_EXIT_CODE.SIGTERM); },
   };
   const listen = (on: boolean) => {
     for (const [signal, handler] of Object.entries(handlers)) {
