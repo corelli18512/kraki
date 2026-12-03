@@ -63,8 +63,23 @@ test('dependency-bot PRs skip the Xcode jobs but keep TypeScript and binary chec
   assert.equal(isDependencyBotPR(event), true);
   assert.equal(isDependencyBotPR({ pull_request: { user: { login: 'corelli18512' } } }), false);
   assert.equal(isDependencyBotPR({ before: 'a', after: 'b' }), false);
-  const lockfile = ['pnpm-lock.yaml', 'packages/tentacle/package.json'];
+  const lockfile = ['pnpm-lock.yaml', 'packages/tentacle/package.json', 'packages/arm/web/package-lock.json'];
   assert.deepEqual(forDependencyBot(testScope(lockfile), lockfile), { ...all, native: false, resilience: false });
+});
+test('dependency-bot GitHub Actions bumps of ci.yml keep the full scope', () => {
+  const paths = ['.github/workflows/ci.yml'];
+  assert.deepEqual(forDependencyBot(testScope(paths), paths), all);
+});
+test('dependency-bot PRs with non-manifest changes keep native coverage', () => {
+  const paths = ['pnpm-lock.yaml', 'packages/crypto/src/index.ts'];
+  assert.deepEqual(forDependencyBot(testScope(paths), paths), all);
+  const diag = ['packages/head/package.json', 'scripts/diag/run.sh'];
+  assert.deepEqual(forDependencyBot(testScope(diag), diag), testScope(diag));
+  assert.equal(testScope(diag).native, true);
+});
+test('dependency-bot PRs without known changed paths keep their scope', () => {
+  assert.deepEqual(forDependencyBot(all, null), all);
+  assert.deepEqual(forDependencyBot(none, []), none);
 });
 test('dependency-bot PRs that touch the iOS tree keep native coverage', () => {
   const paths = ['pnpm-lock.yaml', 'packages/arm/ios/Kraki.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'];

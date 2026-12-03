@@ -68,11 +68,17 @@ export function testScope(paths, full = false) {
  * pnpm-lock.yaml, so each merge used to queue ~3 Xcode jobs per open bot PR
  * on the shared macOS runners and stall the human PRs behind them. These
  * bumps cannot change Swift sources; main runs every check once they merge.
- * A bot PR that touches the iOS tree itself keeps its native coverage.
+ * Only a PR whose every changed path is an npm manifest or lockfile is
+ * reduced: GitHub Actions bumps (ci.yml), iOS lockfiles and human commits
+ * pushed onto a bot branch keep their normal scope.
  */
 export function forDependencyBot(scope, paths) {
-  if (paths?.some(path => path.startsWith('packages/arm/ios/'))) return scope;
+  if (!paths?.length || !paths.every(isDependencyManifest)) return scope;
   return { ...scope, native: false, resilience: false };
+}
+
+function isDependencyManifest(path) {
+  return /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml)$/.test(path);
 }
 
 export function isDependencyBotPR(event) {

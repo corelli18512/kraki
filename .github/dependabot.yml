@@ -6,6 +6,9 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Bumps edit ci.yml, which routes to the full CI (Xcode jobs included), so
+    # rebase on demand only ("@dependabot rebase").
+    rebase-strategy: disabled
 
   # npm: security updates only (version updates stay off). One grouped PR per
   # directory instead of one per package, and no automatic rebase after every
