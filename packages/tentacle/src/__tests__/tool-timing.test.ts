@@ -168,6 +168,26 @@ describe('a tool\'s start time and duration', () => {
     expect(t.client.toolStartedAtByToolCallId.size).toBe(0);
   });
 
+  it('re-sends a repeated completion of the same call when its timing changed', async () => {
+    const t = build();
+    const sessionId = await startTurn(t);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 5, 0, 0));
+    t.cb('onToolStart')(sessionId, { toolName: 'agent', args: { task: 'x' }, toolCallId: 'sub-1' });
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 5, 0, 2));
+    // A background subagent completes twice: its launch receipt, then its
+    // report. The second completion's timing differs and must reach the apps.
+    t.cb('onToolComplete')(sessionId, { toolName: 'agent', toolCallId: 'sub-1', result: 'launched' });
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 5, 4, 0));
+    t.cb('onToolComplete')(sessionId, { toolName: 'agent', toolCallId: 'sub-1', result: 'report' });
+    const done = t.cardActions().filter((a) => a?.type === 'tool_complete');
+    expect(done).toHaveLength(2);
+    expect(done[0]?.payload.durationMs).toBe(2000);
+    expect(done[1]?.payload).not.toHaveProperty('durationMs');
+    // And the card the apps hold matches what was broadcast last.
+    expect(t.client.card.state(sessionId).action?.payload).not.toHaveProperty('durationMs');
+  });
+
   it('a completion without a matching start carries no timing', async () => {
     const t = build();
     const sessionId = await startTurn(t);
