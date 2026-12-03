@@ -62,6 +62,29 @@ export function testScope(paths, full = false) {
   return scope;
 }
 
+/**
+ * Dependency-bot PRs skip the Xcode jobs (iOS, Mac GUI, network resilience).
+ * Dependabot rebases its PRs after main moves, and almost every one touches
+ * pnpm-lock.yaml, so each merge used to queue ~3 Xcode jobs per open bot PR
+ * on the shared macOS runners and stall the human PRs behind them. These
+ * bumps cannot change Swift sources; main runs every check once they merge.
+ * Only a PR whose every changed path is an npm manifest or lockfile is
+ * reduced: GitHub Actions bumps (ci.yml), iOS lockfiles and human commits
+ * pushed onto a bot branch keep their normal scope.
+ */
+export function forDependencyBot(scope, paths) {
+  if (!paths?.length || !paths.every(isDependencyManifest)) return scope;
+  return { ...scope, native: false, resilience: false };
+}
+
+function isDependencyManifest(path) {
+  return /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml)$/.test(path);
+}
+
+export function isDependencyBotPR(event) {
+  return event.pull_request?.user?.login === 'dependabot[bot]';
+}
+
 export function changedPaths(event, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
   if (event.pull_request) {
     const { base, head } = event.pull_request;
@@ -80,6 +103,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const full = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
     const paths = full ? [] : changedPaths(event);
     scope = testScope(paths ?? [], full || paths === null);
+    if (!full && isDependencyBotPR(event)) scope = forDependencyBot(scope, paths);
   } catch (error) {
     // Missing history must broaden coverage rather than silently skip tests.
     console.warn('Unable to determine changed files; running all routine checks:', error.message);
