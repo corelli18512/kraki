@@ -24,6 +24,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { acquireDaemonLock, type DaemonLockOptions } from './daemon-lock.js';
 
 export const SUPERVISED_ENV = 'KRAKI_SUPERVISED';
 
@@ -53,17 +54,41 @@ export interface SupervisorOptions {
   logFile?: string;
   /** Record this supervisor's PID here while it runs (`kraki stop` reads it). */
   pidFile?: string;
+  /** The daemon lock for this Kraki home (daemon-lock.ts): held while this
+   *  supervisor runs; when another daemon holds it, no worker is started. */
+  lockFile?: string;
+  lockOptions?: DaemonLockOptions;
   /** For tests: stop after this many worker starts. */
   maxStarts?: number;
   delay?: (n: number) => number;
 }
 
-export function runSupervisor(opts: SupervisorOptions): Promise<number> {
+export async function runSupervisor(opts: SupervisorOptions): Promise<number> {
   const log = (msg: string) => {
     const line = `[${new Date().toISOString()}] supervisor pid=${process.pid}: ${msg}\n`;
     if (!opts.logFile) { process.stderr.write(line); return; }
     try { mkdirSync(dirname(opts.logFile), { recursive: true }); appendFileSync(opts.logFile, line); } catch { /* best effort */ }
   };
+  if (!opts.lockFile) return supervise(opts, log);
+  const held = await acquireDaemonLock(opts.lockFile, opts.lockOptions);
+  if ('heldBy' in held) {
+    // A second start (another launcher, a retry, a slow status check): the
+    // daemon that runs stays the only one under this device id.
+    log(`another Kraki daemon runs for this home (pid=${held.heldBy}); exiting without starting a worker`);
+    return 0;
+  }
+  if ('refused' in held) {
+    log(`not starting a worker: ${held.refused}`);
+    return 1;
+  }
+  try {
+    return await supervise(opts, log);
+  } finally {
+    held.lock.release();
+  }
+}
+
+function supervise(opts: SupervisorOptions, log: (msg: string) => void): Promise<number> {
   const delay = opts.delay ?? restartDelayMs;
   let child: ChildProcess | null = null;
   let stopping = false;

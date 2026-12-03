@@ -8,6 +8,8 @@
 //     app starts in the tray at sign-in; closing the window keeps it online.
 //   • Quitting Kraki (tray › Quit…) takes this PC offline, confirmed once.
 //     Opening Kraki brings it back online.
+//   • Take This PC Offline keeps it offline, across restarts of the app too,
+//     until Bring This PC Online (main.cjs takeOffline).
 //   • Sign-out, restart, shutdown and app updates end the app without going
 //     offline, so the PC comes back online by itself. That includes an update
 //     started from another device: its installer closes the app.

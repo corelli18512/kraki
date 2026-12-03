@@ -23,6 +23,9 @@ export interface BuiltInState {
   /** The shell is bringing the service online / taking it offline (tray
    *  "going online…"). Absent in older shells. */
   transition?: 'starting' | 'stopping' | null;
+  /** The user took this PC offline (tray or Settings): it stays offline
+   *  until they bring it online. Absent in older shells. */
+  offlineByUser?: boolean;
 }
 
 export type AgentCheckEvent =

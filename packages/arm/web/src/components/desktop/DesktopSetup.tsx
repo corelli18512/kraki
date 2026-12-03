@@ -46,6 +46,9 @@ export function setupStep(s: BuiltInState | null, role: Role, owner: Owner, move
   if (role === 'undecided' && (!s.configured || movedFromCLI)) return 'thisPC';
   if (!s.configured || signInAgain) return 'signIn';
   if (role === 'remoteOnly' || owner === 'external') return 'done';
+  // Offline because the user said so: never brought back online from here
+  // (it came back 1–15 s after "Take This PC Offline", QA 2026-12 p2 F3).
+  if (s.owned && s.offlineByUser) return 'done';
   if (!(s.owned && s.running)) return 'background';
   return 'done';
 }
@@ -78,10 +81,17 @@ export function DesktopSetup({ builtIn }: { builtIn: BuiltInBridge }) {
     const next = await builtIn.state();
     setState((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [builtIn]);
+  // The next check 3 s after the last one answered, never on top of it: on a
+  // busy PC a check takes longer than that (QA 2026-12 p2 F1).
   useEffect(() => {
-    void refresh();
-    const t = setInterval(() => { void refresh(); }, 3000);
-    return () => clearInterval(t);
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try { await refresh(); } catch { /* next round */ }
+      if (live) timer = setTimeout(() => { void poll(); }, 3000);
+    };
+    void poll();
+    return () => { live = false; clearTimeout(timer); };
   }, [refresh]);
 
   const step = setupStep(state, role, owner, moved === '1', signInAgain);

@@ -146,6 +146,40 @@ function recordedPid(home, boot = bootTime()) {
   return Number(status?.pid) || null;
 }
 
+/**
+ * PIDs of the daemon processes of `bin` in `<pid>|<path>|<command line>`
+ * lines (Win32_Process): `__daemon-worker` supervisors and workers, not
+ * `kraki status` and friends, and not another install's kraki.exe.
+ */
+function daemonPidsIn(output, bin) {
+  const same = (a, b) => path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase();
+  const pids = [];
+  for (const line of String(output).split(/\r?\n/)) {
+    const [pid, exe, ...rest] = line.split('|');
+    const command = rest.join('|');
+    if (!exe || !/(?:^|\s)__daemon-worker(?:\s|$)/.test(command) || !same(exe.trim(), bin)) continue;
+    const n = Number(pid);
+    if (Number.isInteger(n) && n > 0) pids.push(n);
+  }
+  return pids;
+}
+
+/**
+ * The daemon lock (packages/tentacle daemon-lock.ts) as `{ text, pid }`, or
+ * null when there is none or it predates this boot.
+ */
+function daemonLockHolder(home, boot = bootTime()) {
+  const file = path.join(home, 'daemon.lock');
+  try { if (statSync(file).mtimeMs < boot - 5000) return null; } catch { return null; }
+  const text = readFileSafe(file);
+  const m = /^(\d+)\.[A-Za-z0-9-]+$/.exec(text);
+  return m ? { text, pid: Number(m[1]) } : null;
+}
+
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
 function readFileSafe(file) {
   try { return readFileSync(file, 'utf8').trim(); } catch { return ''; }
 }
@@ -162,6 +196,23 @@ class BuiltInKraki {
     this.appVersion = opts.appVersion;
     /** @type {import('node:child_process').ChildProcess | null} */
     this.setupChild = null;
+    /** disable() calls so far: an enable() or start() begun before the
+     *  latest one is cancelled (see disable). */
+    this.stops = 0;
+    /** The running disable(), which a later enable() waits for. */
+    this.disabling = null;
+  }
+
+  /**
+   * One run of `fn` at a time: callers share it. A run begun before the
+   * latest disable() is not shared: it is being cancelled.
+   */
+  singleFlight(key, fn) {
+    const stops = this.stops;
+    if (this[key]?.stops === stops) return this[key].done;
+    const done = fn(stops).finally(() => { if (this[key]?.done === done) this[key] = null; });
+    this[key] = { stops, done };
+    return done;
   }
 
   available() { return existsSync(this.bin); }
@@ -173,8 +224,24 @@ class BuiltInKraki {
     return m && m.by === OWNER ? m : null;
   }
 
-  /** Everything the onboarding / Settings → This PC need, in one call. */
-  async state() {
+  /**
+   * Everything the onboarding / Settings → This PC need, in one call. One
+   * check at a time: the window, Settings and start() all poll this, and each
+   * check runs `kraki status --json`; on a busy PC those took longer than the
+   * 3 s between polls and piled up (QA 2026-12 p2 F1: dozens at once).
+   * Callers during a check share its answer.
+   */
+  state() {
+    if (!this.stateInFlight) {
+      // disable() drops a check begun before it; that check must not then
+      // clear the one after it.
+      const check = this.readState().finally(() => { if (this.stateInFlight === check) this.stateInFlight = null; });
+      this.stateInFlight = check;
+    }
+    return this.stateInFlight;
+  }
+
+  async readState() {
     const home = krakiHome();
     const config = readJson(path.join(home, 'config.json'));
     const status = this.available() ? await runJson(this.bin, ['status', '--json']) : null;
@@ -279,41 +346,76 @@ class BuiltInKraki {
     return [this.bin, '__daemon-worker', `--managed-by=${OWNER}`];
   }
 
-  /** Take ownership and run the daemon now and at every login. */
-  async enable() {
+  /**
+   * Take ownership and run the daemon now and at every login. One at a time:
+   * the app (at launch) and its window (onboarding's "bringing online") both
+   * ask, and callers during an enable share it. A disable() meanwhile
+   * cancels it: it then starts nothing and leaves the login entry alone.
+   */
+  enable() {
+    return this.singleFlight('enabling', (stops) => this.enableOnce(stops));
+  }
+
+  async enableOnce(stops) {
     if (!this.available()) throw new Error(i18n.t('error.builtInMissing'));
+    // Bring Online right after Take Offline: after that stop is done.
+    await this.disabling;
+    const cancelled = () => this.stops !== stops;
     const home = krakiHome();
     mkdirSync(home, { recursive: true });
     // A standalone CLI daemon must stop first: one device id, one daemon.
     const before = await this.state();
+    if (cancelled()) return;
     if (before.cliDaemon) await runJson(this.bin, ['stop']).catch(() => null);
     if (process.platform === 'win32') await reg(['delete', RUN_KEY, '/v', CLI_RUN_VALUE, '/f']);
+    if (cancelled()) return;
     writeFileSync(path.join(home, 'managed-by.json'), JSON.stringify({
       by: OWNER, label: OWNER, appPath: this.appPath, appVersion: this.appVersion, updatedAt: new Date().toISOString(),
     }, null, 2) + '\n', { mode: 0o600 });
     // At sign-in the app starts in the tray and brings the service up
     // ("online ⇒ visible", as Kraki for Mac does from the menu bar).
     if (process.platform === 'win32') await this.setLoginItem(true);
+    if (cancelled()) return;
     await this.start();
   }
 
-  /** Start the daemon if it is not running (it outlives the app). */
-  async start() {
+  /**
+   * Start the daemon if it is not running (it outlives the app). One start at
+   * a time, and never a second daemon while the one this app started is still
+   * alive: a status check that timed out on a busy PC said "not running" and
+   * each poll started another (QA 2026-12 p2 F1). The daemon also refuses to
+   * run twice for one home (packages/tentacle daemon-lock.ts). A disable()
+   * meanwhile cancels it.
+   */
+  start() {
+    return this.singleFlight('starting', (stops) => this.startOnce(stops));
+  }
+
+  async startOnce(stops) {
+    await this.disabling;
+    const cancelled = () => this.stops !== stops;
     const s = await this.state();
-    if (s.running && s.owned) return;
-    const [exe, ...args] = this.daemonCommand();
-    const child = spawn(exe, args, {
-      env: childEnv({ KRAKI_MANAGED_BY: OWNER }),
-      detached: true,
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    child.unref();
+    if (cancelled() || (s.running && s.owned)) return;
+    if (!this.daemonChild) {
+      const [exe, ...args] = this.daemonCommand();
+      const child = spawn(exe, args, {
+        env: childEnv({ KRAKI_MANAGED_BY: OWNER }),
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      this.daemonChild = child;
+      const gone = () => { if (this.daemonChild === child) this.daemonChild = null; };
+      child.on('exit', gone);
+      child.on('error', gone);
+      child.unref();
+    }
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 500));
+      if (cancelled()) return;
       const now = await this.state();
-      if (now.running) return;
+      if (now.running || cancelled()) return;
     }
     throw new Error(i18n.t('error.startFailed', { path: path.join(krakiHome(), 'logs') }));
   }
@@ -354,16 +456,66 @@ class BuiltInKraki {
     };
   }
 
-  async disable({ keepOwnership = false } = {}) {
+  /**
+   * Stop every daemon of this app for this user, not just the one status.json
+   * names: a duplicate left by an older version kept the PC online after
+   * "Quit Kraki and Go Offline" (QA 2026-12 p2 F2).
+   *
+   * An enable() or start() still running (Take This PC Offline while the PC
+   * is going online) is cancelled and waited for first: it went on to add the
+   * login entry and start the daemon after this returned.
+   */
+  disable(opts) {
+    const inFlight = [this.enabling?.done, this.starting?.done];
+    this.stops += 1;
+    const done = this.disableOnce(opts, inFlight);
+    const settled = done.catch(() => {});
+    this.disabling = settled;
+    void settled.then(() => { if (this.disabling === settled) this.disabling = null; });
+    return done;
+  }
+
+  async disableOnce({ keepOwnership = false } = {}, inFlight = []) {
+    await Promise.all(inFlight.map((p) => p?.catch(() => {})));
     if (process.platform === 'win32') await this.setLoginItem(false);
     // Only PIDs recorded since this boot: an older one may be another program now.
     const home = krakiHome();
     const status = recordedPid(home) ? readJson(path.join(home, 'status.json')) : null;
-    const pids = [status?.supervisorPid, status?.pid].filter((p) => Number.isInteger(p) && p > 0);
-    for (const pid of pids) {
-      await new Promise((r) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => r()));
+    const valid = (pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid;
+    // The daemon this app started may not have recorded itself yet.
+    const pids = new Set([status?.supervisorPid, status?.pid, this.daemonChild?.pid].filter(valid));
+    const lock = process.platform === 'win32' ? daemonLockHolder(home) : null;
+    // Looking for every daemon process takes PowerShell 1–15 s: only when
+    // another one may run than the recorded one (the lock names another live
+    // PID), or one from before the lock (0.1.14 and older).
+    if (process.platform === 'win32' && (lock ? !pids.has(lock.pid) && pidAlive(lock.pid) : pids.size > 0)) {
+      for (const pid of await this.runningDaemonPids()) if (valid(pid)) pids.add(pid);
     }
+    for (const pid of pids) {
+      if (process.platform === 'win32') {
+        await new Promise((r) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => r()));
+      } else {
+        try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+      }
+    }
+    // taskkill /F gives the daemon no chance to remove its lock; every later
+    // start would have to take it over, and could not if its PID was reused.
+    const lockFile = path.join(home, 'daemon.lock');
+    if (lock && !pidAlive(lock.pid) && readFileSafe(lockFile) === lock.text) rmSync(lockFile, { force: true });
+    // What was started or checked before this stop is out of date.
+    this.daemonChild = null;
+    this.stateInFlight = null;
     if (!keepOwnership) rmSync(path.join(krakiHome(), 'managed-by.json'), { force: true });
+  }
+
+  /** Windows: the daemon processes (supervisors and workers) of this app's kraki.exe. */
+  runningDaemonPids() {
+    const name = path.basename(this.bin).replace(/'/g, "''");
+    const script = `Get-CimInstance Win32_Process -Filter "Name='${name}'" | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)|$($_.CommandLine)" }`;
+    return new Promise((resolve) => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 15_000 },
+        (err, stdout) => resolve(err ? [] : daemonPidsIn(String(stdout), this.bin)));
+    });
   }
 
   /** Restart after an agent was installed or an app update. */
@@ -399,4 +551,4 @@ function readLocalLinkDiscovery(home = krakiHome()) {
   }
 }
 
-module.exports = { BuiltInKraki, OWNER, currentPath, mergePath, parseRegistryPath, readLocalLinkDiscovery, recordedPid };
+module.exports = { BuiltInKraki, OWNER, currentPath, daemonLockHolder, daemonPidsIn, mergePath, parseRegistryPath, readLocalLinkDiscovery, recordedPid };

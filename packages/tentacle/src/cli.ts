@@ -17,7 +17,7 @@
 import { applyProcessProxy, trustSystemCertificates } from './proxy.js';
 import chalk from 'chalk';
 import { loadConfig, getConfigPath, getVersion } from './config.js';
-import { INTERNAL_DAEMON_WORKER_COMMAND, INTERNAL_DAEMON_SMOKE_COMMAND, prepareDaemonWorkerBootstrap, runDaemonReleaseSmoke } from './daemon.js';
+import { INTERNAL_DAEMON_WORKER_COMMAND, INTERNAL_DAEMON_SMOKE_COMMAND, identifyDaemonLockHolder, prepareDaemonWorkerBootstrap, runDaemonReleaseSmoke } from './daemon.js';
 import { runSetup } from './setup.js';
 import { printStaticBanner } from './banner.js';
 import { hideChildWindowsByDefault } from './windows-hide.js';
@@ -104,16 +104,41 @@ async function main(): Promise<void> {
     // `kraki start` asks for supervision too (Linux, Windows, npm on macOS):
     // a crashed daemon comes back by itself instead of staying offline.
     const cliSupervised = process.env[SUPERVISE_ENV] === '1';
+    // One daemon per Kraki home (daemon-lock.ts): the supervisor holds the
+    // lock for its worker; a worker without one holds it itself.
+    const { getLogsDir, getDaemonLockPath, getDaemonSupervisorPidPath } = await import('./config.js');
+    const { join } = await import('node:path');
+    const lockOptions = { identify: (pid: number) => identifyDaemonLockHolder(pid) };
     if ((appManaged || cliSupervised) && !process.env[SUPERVISED_ENV]) {
-      const { getLogsDir, getDaemonSupervisorPidPath } = await import('./config.js');
-      const { join } = await import('node:path');
       const code = await runSupervisor({
         command: process.execPath,
         args: _isSEA ? [cmd] : [...process.execArgv, process.argv[1], cmd],
         logFile: join(getLogsDir(), 'daemon-supervisor.log'),
         ...(cliSupervised && !appManaged && { pidFile: getDaemonSupervisorPidPath() }),
+        lockFile: getDaemonLockPath(),
+        lockOptions,
       });
       process.exit(code);
+    }
+    // A CLI worker in a home an app runs retires its leftover login job and
+    // exits (startWorker); it must get there rather than wait for the lock.
+    if (!process.env[SUPERVISED_ENV] && (appManaged || !loadManagedBy())) {
+      const { acquireDaemonLock } = await import('./daemon-lock.js');
+      const held = await acquireDaemonLock(getDaemonLockPath(), lockOptions);
+      if (!('lock' in held)) {
+        const { appendFileSync, mkdirSync } = await import('node:fs');
+        const why = 'heldBy' in held
+          ? `another Kraki daemon runs for this home (pid=${held.heldBy}); exiting`
+          : `not starting: ${held.refused}`;
+        if ('refused' in held) process.stderr.write(`kraki: ${why}\n`);
+        try {
+          mkdirSync(getLogsDir(), { recursive: true });
+          appendFileSync(join(getLogsDir(), 'daemon-supervisor.log'),
+            `[${new Date().toISOString()}] worker pid=${process.pid}: ${why}\n`);
+        } catch { /* best effort */ }
+        process.exit('heldBy' in held ? 0 : 1);
+      }
+      process.once('exit', held.lock.release);
     }
     // Must run before importing daemon-worker/adapters: capture the initial
     // PID-bound Launch Services identity while it is still stable, then scrub

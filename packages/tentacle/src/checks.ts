@@ -6,7 +6,7 @@
  */
 
 import { execSync, execFileSync } from 'node:child_process';
-import { promises as fsp, accessSync, constants, statSync, appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
+import { promises as fsp, accessSync, closeSync, constants, fstatSync, openSync, readSync, statSync, appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, platform, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { input } from '@inquirer/prompts';
@@ -43,9 +43,14 @@ export function ensureWindowsSystemPath(): string[] {
     sysRoot,
   ];
 
+  // Windows' own PATH spells some of these with a trailing backslash
+  // (`…\WindowsPowerShell\v1.0\`): the same directory, not a missing one.
+  // Comparing it verbatim "healed" PATH, and logged it, in every Kraki
+  // process, e.g. each status check of Kraki for Windows (QA 2026-12 p2 F15).
+  const normalize = (p: string) => p.trim().replace(/[\\/]+$/, '').toLowerCase();
   const current = (process.env.PATH ?? '').split(';');
-  const currentLower = new Set(current.map((p) => p.toLowerCase()));
-  const missing = required.filter((p) => !currentLower.has(p.toLowerCase()));
+  const currentNormalized = new Set(current.map(normalize));
+  const missing = required.filter((p) => !currentNormalized.has(normalize(p)));
 
   if (missing.length === 0) return [];
   process.env.PATH = [...missing, ...current].filter(Boolean).join(';');
@@ -54,10 +59,14 @@ export function ensureWindowsSystemPath(): string[] {
   // The daemon-worker child usually inherits the already-patched PATH
   // from cli.ts and so this branch never fires there — meaning the log
   // file is effectively a record of the *parent* cli.ts process having
-  // had to self-heal. Best-effort; never throw from this helper.
+  // had to self-heal. Only a change is logged: a launcher with the same
+  // short PATH starting Kraki again and again adds no line each time.
+  // Best-effort; never throw from this helper.
   try {
     const krakiHome = process.env.KRAKI_HOME?.trim() || join(homedir(), '.kraki');
     const logsDir = join(krakiHome, 'logs');
+    const logFile = join(logsDir, 'path-self-heal.log');
+    if (lastSelfHealDirs(logFile) === JSON.stringify(missing)) return missing;
     mkdirSync(logsDir, { recursive: true });
     const entry = JSON.stringify({
       time: new Date().toISOString(),
@@ -66,12 +75,30 @@ export function ensureWindowsSystemPath(): string[] {
       script: process.argv[1] ?? '',
       addedPathDirs: missing,
     }) + '\n';
-    appendFileSync(join(logsDir, 'path-self-heal.log'), entry);
+    appendFileSync(logFile, entry);
   } catch {
     /* best effort */
   }
 
   return missing;
+}
+
+/** `addedPathDirs` of the last line of path-self-heal.log (JSON), or null. */
+function lastSelfHealDirs(logFile: string): string | null {
+  let fd: number | null = null;
+  try {
+    // The tail only: logs of older versions grew to hundreds of KB.
+    fd = openSync(logFile, 'r');
+    const size = fstatSync(fd).size;
+    const tail = Buffer.alloc(Math.min(size, 4096));
+    readSync(fd, tail, 0, tail.length, size - tail.length);
+    const last = tail.toString('utf8').trimEnd().split('\n').pop();
+    return last ? JSON.stringify((JSON.parse(last) as { addedPathDirs?: unknown }).addedPathDirs ?? null) : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) try { closeSync(fd); } catch { /* ignore */ }
+  }
 }
 
 /** `reg query <key> /v Path`, by absolute path: PATH itself may be stale. */

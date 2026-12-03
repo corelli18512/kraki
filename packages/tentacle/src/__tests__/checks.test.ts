@@ -51,7 +51,8 @@ vi.mock('node:fs', async (importActual) => {
 
 import { execSync, execFileSync } from 'node:child_process';
 import { input } from '@inquirer/prompts';
-import { existsSync, realpathSync, promises as fsp } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, statSync, promises as fsp } from 'node:fs';
+import { join } from 'node:path';
 import { platform, homedir } from 'node:os';
 import { checkGhCli, checkGhAuth, checkCopilotCli, checkCodexCli, withRetry, ensureWindowsSystemPath, probeFda, pollFda, getKrakiAppBundlePath, getProcessBundleIdentity, getDaemonTccIdentity, registerKrakiAppBundle, openTccPane, TCC_SERVICES, probeTccStatus, ensureTccBundleRegistered, unregisterAppBundlePath } from '../checks.js';
 
@@ -329,6 +330,43 @@ describe('ensureWindowsSystemPath()', () => {
     expect(process.env.PATH).toBe(
       'c:\\windows\\system32;c:\\windows\\system32\\windowspowershell\\v1.0;c:\\windows\\system32\\wbem;c:\\windows',
     );
+    restore();
+  });
+
+  // QA 2026-12 p2 F15: path-self-heal.log gained a line for every kraki.exe
+  // Kraki for Windows started (each status check, every 3 s).
+  it("takes Windows' own trailing-backslash spelling as present, and logs nothing", () => {
+    mockPlatform.mockReturnValue('win32');
+    process.env.SystemRoot = 'C:\\WINDOWS';
+    // The default PATH of a Windows 11 install.
+    process.env.PATH = 'C:\\WINDOWS\\system32;C:\\WINDOWS;C:\\WINDOWS\\System32\\Wbem;C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\;C:\\WINDOWS\\System32\\OpenSSH\\';
+    const before = process.env.PATH;
+    const log = join(process.env.KRAKI_HOME!, 'logs', 'path-self-heal.log');
+    rmSync(log, { force: true });
+
+    expect(ensureWindowsSystemPath()).toEqual([]);
+    expect(process.env.PATH).toBe(before);
+    expect(() => statSync(log)).toThrow(/ENOENT/);
+    restore();
+  });
+
+  it('logs a heal once, not again for every process with the same short PATH', () => {
+    mockPlatform.mockReturnValue('win32');
+    process.env.SystemRoot = 'C:\\Windows';
+    const log = join(process.env.KRAKI_HOME!, 'logs', 'path-self-heal.log');
+    rmSync(log, { force: true });
+    const lines = () => readFileSync(log, 'utf8').trim().split('\n');
+
+    for (let i = 0; i < 3; i++) {
+      process.env.PATH = 'C:\\Windows\\System32;C:\\Users\\me\\bin';
+      expect(ensureWindowsSystemPath()).toHaveLength(3);
+    }
+    expect(lines()).toHaveLength(1);
+    // Something else missing: that is news.
+    process.env.PATH = '';
+    expect(ensureWindowsSystemPath()).toHaveLength(4);
+    expect(lines()).toHaveLength(2);
+    expect(JSON.parse(lines()[1]).addedPathDirs).toHaveLength(4);
     restore();
   });
 
