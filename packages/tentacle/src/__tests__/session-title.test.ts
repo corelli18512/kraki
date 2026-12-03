@@ -107,8 +107,8 @@ describe('CopilotAdapter title', () => {
     const { adapter, client } = fixture();
     expect(await adapter.generateTitle('s1', { firstUserMessage: 'fix stats', model: 'auto' })).toBe('Fix stats tests');
     const cfg = (client.createSession.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
-    expect(cfg).toMatchObject({ model: 'auto', availableTools: [] });
-    expect((cfg.onPermissionRequest as () => unknown)()).toEqual({ kind: 'reject' });
+    expect(cfg).toMatchObject({ model: 'auto', tools: { availableTools: [] } });
+    expect(((cfg.permissions as { onRequest: () => unknown }).onRequest)()).toEqual({ kind: 'reject' });
     expect(client.deleteSession).toHaveBeenCalledWith('throwaway');
   });
 });

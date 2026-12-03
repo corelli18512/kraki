@@ -7,7 +7,7 @@
  * the sub-adapter that owns each session and aggregates model lists.
  *
  * Agent detection:
- *  - Copilot: `@github/copilot-sdk` importable + `gh auth token` succeeds
+ *  - Copilot: `@microsoft/copilot-sdk` importable + `gh auth token` succeeds
  *  - Claude:  `@anthropic-ai/claude-agent-sdk` importable + `claude` CLI on PATH
  */
 
@@ -40,10 +40,10 @@ const logger = createLogger('multi-adapter');
 // inside the SEA bundle (no node_modules tree alongside the binary).
 async function canImportCopilotSdk(): Promise<boolean> {
   try {
-    await import('@github/copilot-sdk');
+    await import('@microsoft/copilot-sdk');
     return true;
   } catch (err) {
-    logger.debug({ error: (err as Error).message }, '@github/copilot-sdk import failed');
+    logger.debug({ error: (err as Error).message }, '@microsoft/copilot-sdk import failed');
     return false;
   }
 }
