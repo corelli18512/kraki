@@ -33,10 +33,22 @@ struct BuiltInSetupView: View {
     @AppStorage(AppState.signedOutByUserKey) private var signedOutByUser = false
     /// Signed in; starting (or restarting) this Mac's Kraki.
     @State private var bringingOnline = false
+    /// Setup is done but the window has not signed in for a while
+    /// (`connectingTimeout`): explain instead of spinning.
+    @State private var connectingTimedOut = false
+    /// Signing in again from the "Sign in to use this window" card.
+    @State private var signingInForWindow = false
 
     /// Called once the tentacle is configured and running; the caller retries
     /// the credential discovery that moves the app into the signed-in UI.
     let onFinished: () -> Void
+    /// The caller is looking for this Mac's sign-in (after `onFinished`).
+    var isCheckingCredentials = false
+    /// The caller found no sign-in of this Mac's Kraki that the window can use.
+    var loginCheckFailed = false
+
+    /// How long the window may say "Connecting…" after setup before it explains.
+    static let connectingTimeout: Duration = .seconds(20)
 
     enum Step: Equatable {
         case detecting
@@ -131,7 +143,7 @@ struct BuiltInSetupView: View {
             case .background:
                 background
             case .done:
-                ProgressView("Connecting…").controlSize(.small)
+                doneStep
             }
         }
         .frame(maxWidth: .infinity)
@@ -150,11 +162,14 @@ struct BuiltInSetupView: View {
             if !signingInAgain, role != .remoteOnly {
                 UserDefaults.standard.set(true, forKey: MacConnectPhoneStep.pendingKey)
             }
+            let forWindow = signingInForWindow
             bringingOnline = true
             Task {
                 await tentacleCLI.refreshDaemonState()
                 if role != .remoteOnly {
-                    if signingInAgain {
+                    // A sign-in for the window replaces the one this Mac's
+                    // Kraki runs with: restart it, so both use the new one.
+                    if signingInAgain || forWindow {
                         // Possibly another account: on restart Kraki sets the previous
                         // account's device and sessions aside (account-switch.ts).
                         await tentacleCLI.restartDaemon()
@@ -166,6 +181,12 @@ struct BuiltInSetupView: View {
                 // Signed in again: the steps below sign-in apply now.
                 if signingInAgain { signedOutByUser = false }
                 bringingOnline = false
+                if forWindow {
+                    signingInForWindow = false
+                    connectingTimedOut = false
+                    onFinished()
+                    return
+                }
                 // Stay for the Login Items / couldn't-start card; otherwise
                 // continue (the Welcome pane reports a Mac still offline).
                 if !Self.needsAction(step: currentStep, daemonState: tentacleCLI.daemonState) { finish() }
@@ -332,6 +353,107 @@ struct BuiltInSetupView: View {
             ProgressView(username.isEmpty ? String(localized: "Setting up…") : String(localized: "Signed in as \(username). Setting up…"))
                 .controlSize(.small)
         }
+    }
+
+    /// What the last step shows once this Mac's Kraki is set up and running.
+    enum DoneState: Equatable {
+        case connecting
+        /// This Mac's Kraki has no sign-in the window can reuse.
+        case signInNeeded
+        /// `connectingTimeout` passed without the window signing in.
+        case stillConnecting
+    }
+
+    static func doneState(isCheckingCredentials: Bool, loginCheckFailed: Bool, connectingTimedOut: Bool) -> DoneState {
+        if isCheckingCredentials { return .connecting }
+        if loginCheckFailed { return .signInNeeded }
+        return connectingTimedOut ? .stillConnecting : .connecting
+    }
+
+    /// Why the window can't use this Mac's sign-in (`config.json` `authMethod`).
+    static func signInNeededDetail(authMethod: String?) -> String {
+        authMethod == "apikey"
+            ? String(localized: "This Mac's Kraki signs in with an API key, but no key is saved on this Mac, so this window can't sign in with it. Run kraki config reset in Terminal to enter the key again, then choose Check Again.")
+            : String(localized: "This Mac's Kraki is online, but its GitHub sign-in isn't saved on this Mac, so this window can't use it. Sign in with GitHub: this Mac and this window then use the same sign-in.")
+    }
+
+    /// Sign in with GitHub here: only for Kraki's own relays (`kraki setup`
+    /// would move a self-hosted Mac to them) and not for an API-key Mac.
+    static func offersGitHubSignIn(authMethod: String?, relay: String?) -> Bool {
+        guard authMethod != "apikey", let relay else { return false }
+        return AuthManager.isAllowedRegionRedirect(relay)
+    }
+
+    @ViewBuilder
+    private var doneStep: some View {
+        if windowSignInInProgress {
+            // Signing in from the "Sign in to use this window" card.
+            signIn
+        } else {
+            switch Self.doneState(isCheckingCredentials: isCheckingCredentials,
+                                  loginCheckFailed: loginCheckFailed,
+                                  connectingTimedOut: connectingTimedOut) {
+            case .connecting:
+                ProgressView("Connecting…").controlSize(.small)
+                    .task {
+                        try? await Task.sleep(for: Self.connectingTimeout)
+                        if !Task.isCancelled { connectingTimedOut = true }
+                    }
+            case .signInNeeded:
+                StepCard(
+                    title: String(localized: "Sign in to use this window"),
+                    detail: Self.signInNeededDetail(authMethod: tentacleCLI.configInfo?.authMethod)
+                ) {
+                    if signingInForWindow, case .failed(let message) = runner.phase {
+                        Text(message)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.orange)
+                            .multilineTextAlignment(.center)
+                    }
+                    HStack(spacing: 10) {
+                        if Self.offersGitHubSignIn(authMethod: tentacleCLI.configInfo?.authMethod,
+                                                   relay: tentacleCLI.configInfo?.relay) {
+                            Button("Sign in with GitHub") {
+                                signingInForWindow = true
+                                runner.start(binaryPath: tentacleCLI.builtIn.binaryPath, forceLogin: true)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color.krakiPrimary)
+                        }
+                        Button("Check Again") { retryWindowSignIn() }
+                    }
+                }
+                .accessibilityIdentifier("mac.setup.signInNeeded")
+            case .stillConnecting:
+                StepCard(
+                    title: String(localized: "Still connecting"),
+                    detail: String(localized: "This window signs in with this Mac's own Kraki sign-in and hasn't finished yet. Try again, or open the logs to see why.")
+                ) {
+                    HStack(spacing: 10) {
+                        Button("Try Again") { retryWindowSignIn() }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color.krakiPrimary)
+                        Button("Show Logs") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: tentacleCLI.logsDirectory, isDirectory: true))
+                        }
+                    }
+                }
+                .accessibilityIdentifier("mac.setup.stillConnecting")
+            }
+        }
+    }
+
+    private var windowSignInInProgress: Bool {
+        guard signingInForWindow else { return false }
+        switch runner.phase {
+        case .idle, .failed: return false
+        default: return true
+        }
+    }
+
+    private func retryWindowSignIn() {
+        connectingTimedOut = false
+        onFinished()
     }
 
     @ViewBuilder

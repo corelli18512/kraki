@@ -153,6 +153,9 @@ final class AuthManager {
     /// process-local, is never logged/persisted by Kraki, and is cleared on
     /// explicit logout through `clearStoredCredentials()`.
     var cliGitHubToken: String?
+    /// How `cliGitHubToken` is sent: the local Kraki's `authMethod` (a GitHub
+    /// token, or a relay's API key / open shared key).
+    var cliTokenMethod: LocalKrakiSignIn.Method = .githubToken
     /// `cliSignInDate()` when `cliGitHubToken` was loaded: which local Kraki
     /// sign-in that token belongs to.
     var cliTokenSignInDate: Date?
@@ -299,10 +302,10 @@ final class AuthManager {
         }
         sentStoredDeviceChallenge = signsInWithStoredDevice && activeDeviceId != nil && pairingToken == nil
         if let token = cliGitHubToken, !sentStoredDeviceChallenge {
-            KLog.d("🔑 Auth method: github_token (local kraki CLI)")
+            KLog.d("🔑 Auth method: \(cliTokenMethod.rawValue) (local kraki CLI)")
             sendRaw([
                 "type": "auth",
-                "auth": ["method": "github_token", "token": token],
+                "auth": Self.cliAuthPayload(token: token, method: cliTokenMethod),
                 "device": cleanDevice,
             ])
             return
@@ -645,6 +648,7 @@ final class AuthManager {
         appState?.isRegionRedirectInFlight = false
         #if os(macOS)
         cliGitHubToken = nil
+        cliTokenMethod = .githubToken
         cliTokenSignInDate = nil
         signsInWithStoredDevice = false
         sentStoredDeviceChallenge = false
@@ -902,6 +906,28 @@ final class AuthManager {
 // MARK: - Mac: the local Kraki's login and the stored-device sign-in
 
 #if os(macOS)
+/// The local Kraki's own sign-in (`~/.kraki`, shared by the built-in Kraki
+/// and a command-line install), which the Mac app reuses: the window is then
+/// always the same account as this Mac's Kraki.
+struct LocalKrakiSignIn: Equatable, Sendable {
+    /// `config.json` `authMethod`.
+    enum Method: String, Sendable {
+        case githubToken = "github_token"
+        case apikey
+        case open
+
+        /// Configs without a known method sign in with GitHub, as before.
+        init(configValue: Any?) {
+            self = (configValue as? String).flatMap(Method.init(rawValue:)) ?? .githubToken
+        }
+    }
+
+    let relay: String
+    /// The GitHub token, the relay's API key, or an open relay's shared key.
+    let token: String
+    var method: Method = .githubToken
+}
+
 extension AuthManager {
     /// Use process-local RSA keys for token authentication when the old
     /// Keychain ACL is unavailable. The token authenticates the user; the
@@ -957,7 +983,7 @@ extension AuthManager {
         switch sentAuthMethod {
         case "challenge":
             return
-        case "github_token":
+        case "github_token", "apikey":
             let loadedFrom = cliTokenSignInDate
             let current = loadedFrom != nil && Self.cliSignInDate() == loadedFrom
             registeredCLISignIn = current && keychain.usingStoredIdentity ? loadedFrom : nil
@@ -1024,59 +1050,96 @@ extension AuthManager {
         if !keychainUsable { keychain.activateEphemeralKeys() }
     }
 
-    /// Reuse the locally-installed `kraki` CLI's login so the Mac app can
-    /// sign in without a separate pairing/OAuth dance. Returns the relay
-    /// URL + GitHub token when the CLI is installed and logged in.
-    /// Mirrors the kraki daemon: only Kraki's own saved token at
-    /// ~/.kraki/github-token (the GitHub CLI token is never used).
-    /// `ghDeadline` is kept for call-site compatibility and is unused.
-    /// When the local Kraki last saved a GitHub sign-in (`kraki connect`,
-    /// setup), or nil. A sign-in after Sign Out ends the Sign Out.
+    /// When the local Kraki last saved its sign-in (`kraki connect`, setup:
+    /// `github-token`, or `channel.key` for a relay that signs in with an API
+    /// key), or nil. A sign-in after Sign Out ends the Sign Out.
     static func cliSignInDate() -> Date? {
         #if DEBUG
         if let override = debugCLISignInDate { return override() }
-        let krakiHome = ProcessInfo.processInfo.environment["KRAKI_CLI_CREDENTIAL_DIR"]
-            ?? (NSHomeDirectory() + "/.kraki")
-        #else
-        let krakiHome = NSHomeDirectory() + "/.kraki"
         #endif
-        let attributes = try? FileManager.default.attributesOfItem(atPath: krakiHome + "/github-token")
+        let krakiHome = localKrakiHome()
+        let method = LocalKrakiSignIn.Method(configValue: localKrakiConfig(krakiHome: krakiHome)?["authMethod"])
+        let file = method == .githubToken ? "github-token" : "channel.key"
+        let attributes = try? FileManager.default.attributesOfItem(atPath: krakiHome + "/" + file)
         return attributes?[.modificationDate] as? Date
     }
     #if DEBUG
     static var debugCLISignInDate: (() -> Date?)?
     #endif
 
-    static func loadCLICredentials(ghDeadline: TimeInterval = launchGhDeadline) async -> (relay: String, token: String)? {
+    /// `~/.kraki`, the local Kraki's home (the built-in one and a
+    /// command-line install share it).
+    private static func localKrakiHome() -> String {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["KRAKI_CLI_CREDENTIAL_DIR"] ?? (NSHomeDirectory() + "/.kraki")
+        #else
+        NSHomeDirectory() + "/.kraki"
+        #endif
+    }
+
+    private static func localKrakiConfig(krakiHome: String) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: krakiHome + "/config.json")) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// Reuse the local Kraki's own sign-in so the Mac app signs in without a
+    /// separate pairing/OAuth dance, always as the same account as this Mac's
+    /// Kraki. Mirrors the kraki daemon (`relayAuthToken`, tentacle setup.ts):
+    /// `config.json`'s `authMethod` decides what is sent — `github_token`:
+    /// only Kraki's own `github-token` (never the GitHub CLI token);
+    /// `apikey`: the key in `channel.key`; `open`: `channel.key` as the shared
+    /// key, else `dev`. A `github-token` left over from another sign-in is
+    /// never used for an API-key Mac (it may be another account).
+    /// `ghDeadline` is kept for call-site compatibility and is unused.
+    static func loadCLICredentials(ghDeadline: TimeInterval = launchGhDeadline) async -> LocalKrakiSignIn? {
         #if DEBUG
         if let loader = debugCLICredentialLoader { return await loader(ghDeadline) }
         #endif
-        #if DEBUG
-        let krakiHome = ProcessInfo.processInfo.environment["KRAKI_CLI_CREDENTIAL_DIR"]
-            ?? (NSHomeDirectory() + "/.kraki")
-        #else
-        let krakiHome = NSHomeDirectory() + "/.kraki"
-        #endif
-        guard let configData = try? Data(contentsOf: URL(fileURLWithPath: krakiHome + "/config.json")),
-              let config = try? JSONSerialization.jsonObject(with: configData) as? [String: Any],
+        let krakiHome = localKrakiHome()
+        guard let config = localKrakiConfig(krakiHome: krakiHome),
               let relay = config["relay"] as? String,
               relay.hasPrefix("ws") else {
             KLog.diag("Mac CLI login unavailable: ~/.kraki/config.json has no relay")
             return nil
         }
-
-        // Kraki's own saved token (~/.kraki/github-token, scope read:user).
-        // Never the GitHub CLI's `gh auth token`: its scopes (repo, workflow,
-        // …) are far wider than Kraki needs and it would be sent to the relay.
-        if let raw = try? String(contentsOfFile: krakiHome + "/github-token", encoding: .utf8) {
-            let saved = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !saved.isEmpty {
-                KLog.diag("Mac CLI login resolved a saved device-flow token")
-                return (relay, saved)
-            }
+        let method = LocalKrakiSignIn.Method(configValue: config["authMethod"])
+        func saved(_ file: String) -> String? {
+            guard let raw = try? String(contentsOfFile: krakiHome + "/" + file, encoding: .utf8) else { return nil }
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
         }
-        KLog.diag("Mac CLI login unavailable: no GitHub credential was found")
+        switch method {
+        case .githubToken:
+            // Kraki's own saved token (~/.kraki/github-token, scope read:user).
+            // Never the GitHub CLI's `gh auth token`: its scopes (repo,
+            // workflow, …) are far wider than Kraki needs and it would be
+            // sent to the relay.
+            if let token = saved("github-token") {
+                KLog.diag("Mac CLI login resolved a saved device-flow token")
+                return LocalKrakiSignIn(relay: relay, token: token, method: .githubToken)
+            }
+            KLog.diag("Mac CLI login unavailable: no GitHub credential was found")
+        case .apikey:
+            if let key = saved("channel.key") {
+                KLog.diag("CLI login resolved the saved API key")
+                return LocalKrakiSignIn(relay: relay, token: key, method: .apikey)
+            }
+            KLog.diag("CLI login unavailable: the relay needs an API key and none is saved")
+        case .open:
+            KLog.diag("CLI login resolved an open relay")
+            return LocalKrakiSignIn(relay: relay, token: saved("channel.key") ?? "dev", method: .open)
+        }
         return nil
+    }
+
+    /// The `auth` payload for the local Kraki's sign-in, as the daemon sends
+    /// it (relay-client.ts `buildAuthPayload`).
+    static func cliAuthPayload(token: String, method: LocalKrakiSignIn.Method) -> [String: String] {
+        switch method {
+        case .githubToken: ["method": "github_token", "token": token]
+        case .apikey: ["method": "apikey", "key": token]
+        case .open: ["method": "open", "sharedKey": token]
+        }
     }
 
     /// Resolve `gh` without assuming a GUI process inherited the user's shell
@@ -1087,7 +1150,7 @@ extension AuthManager {
 
     #if DEBUG
     /// Test seam replacing CLI discovery (argument: the gh deadline used).
-    static var debugCLICredentialLoader: ((TimeInterval) async -> (relay: String, token: String)?)?
+    static var debugCLICredentialLoader: ((TimeInterval) async -> LocalKrakiSignIn?)?
     #endif
 
 

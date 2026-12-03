@@ -115,6 +115,15 @@ private final class FakeRelay {
                 } else {
                     send(ok, on: connection)
                 }
+            case "apikey":
+                // A relay that signs in with an API key (self-hosted, or a lab
+                // test account): only this Mac's own key is accepted.
+                guard (message["auth"] as? [String: Any])?["key"] as? String == "key-ok" else {
+                    send(["type": "auth_error", "code": "auth_rejected", "message": "bad key"], on: connection)
+                    return
+                }
+                send(["type": "auth_ok", "deviceId": device["deviceId"] as? String ?? "dev_apikey",
+                      "user": ["id": "2", "login": "keyed"], "devices": []], on: connection)
             default:
                 send(["type": "auth_error", "code": "auth_rejected", "message": "unsupported"], on: connection)
             }
@@ -234,7 +243,7 @@ final class MacAuthRecoveryTests: XCTestCase {
             }
             try? await Task.sleep(for: delay)
             guard call > answerAfterCalls, deadline > AuthManager.launchGhDeadline else { return nil }
-            return (url, "tok-ok")
+            return LocalKrakiSignIn(relay: url, token: "tok-ok")
         }
     }
 
@@ -252,7 +261,7 @@ final class MacAuthRecoveryTests: XCTestCase {
     /// Kraki…" and the next launch silently signed back in.
     func testSignOutStaysSignedOutUntilSignedInAgain() async throws {
         relay.challengeMode = .fatal
-        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in (url, "tok-ok") }
+        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in LocalKrakiSignIn(relay: url, token: "tok-ok") }
         app = try makeApp()
         app.authManager?.debugSetStoredDeviceId(nil)
         let signedIn = await app.attemptCLILogin()
@@ -336,7 +345,7 @@ final class MacAuthRecoveryTests: XCTestCase {
         try await waitUntil(5, "challenge sent") { relay.methods == ["challenge"] }
         XCTAssertNotEqual(app.connectionStatus, .connected)
         let url = relay.url
-        AuthManager.debugCLICredentialLoader = { _ in (url, "tok-ok") }
+        AuthManager.debugCLICredentialLoader = { _ in LocalKrakiSignIn(relay: url, token: "tok-ok") }
         let used = await app.attemptCLILogin()
         XCTAssertTrue(used)
         try await waitUntil(5, "signed in") { app.connectionStatus == .connected }
@@ -349,7 +358,7 @@ final class MacAuthRecoveryTests: XCTestCase {
     /// fresh socket after `authReplyTimeout` plus the ping's window.
     func testUnansweredSignInIsRetriedOnAFreshSocketWithinSeconds() async throws {
         relay.stalledTokenAuths = 1
-        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in (url, "tok-ok") }
+        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in LocalKrakiSignIn(relay: url, token: "tok-ok") }
         app = try makeApp()
         app.authManager?.debugSetStoredDeviceId(nil)
         app.authWatchdogInterval = 60
@@ -439,7 +448,7 @@ final class MacAuthRecoveryTests: XCTestCase {
     /// Kraki is now on `cliSignIn` (default: the same sign-in).
     private func makeReturningMac(registered: Date?? = .none, cliSignIn: Date? = nil) throws -> AppState {
         let current = cliSignIn ?? self.cliSignIn
-        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in (url, "tok-ok") }
+        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in LocalKrakiSignIn(relay: url, token: "tok-ok") }
         AuthManager.debugCLISignInDate = { current }
         let app = try makeGraph()
         app.authManager?.debugSetStoredDeviceId("dev_mac")
@@ -702,7 +711,7 @@ final class MacAuthRecoveryTests: XCTestCase {
         let switched = cliSignIn.addingTimeInterval(3600)
         AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in
             AuthManager.debugCLISignInDate = { switched }   // written right after the old token was read
-            return (url, "tok-ok")
+            return LocalKrakiSignIn(relay: url, token: "tok-ok")
         }
         let signedIn = await app.attemptCLILogin()
         XCTAssertTrue(signedIn)
@@ -764,7 +773,7 @@ final class MacAuthRecoveryTests: XCTestCase {
     /// answers pings neither replaces the socket; the sign-in completes on it.
     func testWatchdogLeavesASlowSignInOnALiveLinkAlone() async throws {
         relay.tokenReplyDelay = 8
-        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in (url, "tok-ok") }
+        AuthManager.debugCLICredentialLoader = { [url = relay.url] _ in LocalKrakiSignIn(relay: url, token: "tok-ok") }
         app = try makeApp()
         app.authManager?.debugSetStoredDeviceId(nil)
         // Keys first: RSA-4096 generation can block the main thread for
@@ -892,5 +901,76 @@ extension MacAuthRecoveryTests {
         XCTAssertTrue(again)
         try await waitUntil(10, "signed in again") { app.connectionStatus == .connected }
         XCTAssertEqual(relay.methods, ["github_token", "github_token"])
+    }
+
+    // MARK: Local Kraki signed in with an API key or open auth (f2 #6)
+
+    /// A `~/.kraki` for the real `loadCLICredentials` (no loader seam).
+    private func makeLocalKrakiHome(authMethod: String?, files: [String: String]) throws -> URL {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kraki-local-home-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        var config: [String: Any] = ["relay": relay.url]
+        if let authMethod { config["authMethod"] = authMethod }
+        try JSONSerialization.data(withJSONObject: config).write(to: home.appendingPathComponent("config.json"))
+        for (name, content) in files {
+            try content.write(to: home.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        setenv("KRAKI_CLI_CREDENTIAL_DIR", home.path, 1)
+        addTeardownBlock {
+            unsetenv("KRAKI_CLI_CREDENTIAL_DIR")
+            try? FileManager.default.removeItem(at: home)
+        }
+        return home
+    }
+
+    /// f2 #6: this Mac's Kraki was set up with `--auth apikey` (key in
+    /// channel.key). The window found no GitHub token and sat on
+    /// "Connecting…" forever. It now signs in with the same key, the way the
+    /// daemon does, and never with a leftover github-token (maybe another
+    /// account).
+    func testAPIKeyMacSignsTheWindowInWithItsOwnKey() async throws {
+        _ = try makeLocalKrakiHome(authMethod: "apikey",
+                                   files: ["channel.key": "key-ok\n", "github-token": "tok-other"])
+        app = try makeGraph()
+        let signedIn = await app.attemptCLILogin()
+        XCTAssertTrue(signedIn, "the API-key sign-in is found")
+        try await waitUntil(10, "signed in") { app.connectionStatus == .connected }
+        XCTAssertEqual(relay.methods, ["apikey"])
+    }
+
+    /// The local Kraki's sign-in, per `config.json` `authMethod`, as the
+    /// daemon reads it (tentacle setup.ts `relayAuthToken`).
+    func testLoadCLICredentialsFollowsTheLocalKrakiAuthMethod() async throws {
+        _ = try makeLocalKrakiHome(authMethod: "apikey", files: ["channel.key": " key-ok \n", "github-token": "tok-other"])
+        let apiKey = await AuthManager.loadCLICredentials()
+        XCTAssertEqual(apiKey, LocalKrakiSignIn(relay: relay.url, token: "key-ok", method: .apikey))
+
+        _ = try makeLocalKrakiHome(authMethod: "apikey", files: ["github-token": "tok-other"])
+        let missingKey = await AuthManager.loadCLICredentials()
+        XCTAssertNil(missingKey, "no key: nothing the window can use, never the GitHub token")
+
+        _ = try makeLocalKrakiHome(authMethod: "open", files: [:])
+        let open = await AuthManager.loadCLICredentials()
+        XCTAssertEqual(open, LocalKrakiSignIn(relay: relay.url, token: "dev", method: .open))
+
+        _ = try makeLocalKrakiHome(authMethod: "open", files: ["channel.key": "shared"])
+        let openShared = await AuthManager.loadCLICredentials()
+        XCTAssertEqual(openShared?.token, "shared")
+
+        _ = try makeLocalKrakiHome(authMethod: "github_token", files: ["github-token": "tok-ok\n", "channel.key": "key-ok"])
+        let gitHub = await AuthManager.loadCLICredentials()
+        XCTAssertEqual(gitHub, LocalKrakiSignIn(relay: relay.url, token: "tok-ok", method: .githubToken))
+
+        _ = try makeLocalKrakiHome(authMethod: nil, files: ["github-token": "tok-ok"])
+        let legacy = await AuthManager.loadCLICredentials()
+        XCTAssertEqual(legacy?.method, .githubToken, "configs without a method sign in with GitHub, as before")
+    }
+
+    /// The `auth` payload per method, as relay-client.ts `buildAuthPayload`.
+    func testCLIAuthPayloadMatchesTheDaemon() {
+        XCTAssertEqual(AuthManager.cliAuthPayload(token: "t", method: .githubToken), ["method": "github_token", "token": "t"])
+        XCTAssertEqual(AuthManager.cliAuthPayload(token: "k", method: .apikey), ["method": "apikey", "key": "k"])
+        XCTAssertEqual(AuthManager.cliAuthPayload(token: "dev", method: .open), ["method": "open", "sharedKey": "dev"])
     }
 }

@@ -332,6 +332,27 @@ final class BuiltInTentacleTests: XCTestCase {
         XCTAssertFalse(holds(phase: .idle, step: .signIn, daemon: .stopped))
     }
 
+    /// f2 #6: once this Mac's Kraki is set up, the window either signs in
+    /// with its sign-in or says why it can't, and a stalled "Connecting…"
+    /// explains itself after `connectingTimeout` instead of spinning forever.
+    func testSetupDoneExplainsAWindowThatCannotSignIn() {
+        typealias V = BuiltInSetupView
+        XCTAssertEqual(V.doneState(isCheckingCredentials: true, loginCheckFailed: true, connectingTimedOut: true), .connecting)
+        XCTAssertEqual(V.doneState(isCheckingCredentials: false, loginCheckFailed: false, connectingTimedOut: false), .connecting)
+        XCTAssertEqual(V.doneState(isCheckingCredentials: false, loginCheckFailed: true, connectingTimedOut: false), .signInNeeded)
+        XCTAssertEqual(V.doneState(isCheckingCredentials: false, loginCheckFailed: false, connectingTimedOut: true), .stillConnecting)
+        XCTAssertEqual(V.connectingTimeout, .seconds(20))
+
+        XCTAssertTrue(V.signInNeededDetail(authMethod: "apikey").contains("kraki config reset"))
+        XCTAssertTrue(V.signInNeededDetail(authMethod: "github_token").contains("GitHub"))
+        // GitHub sign-in here only on Kraki's own relays (setup would move a
+        // self-hosted Mac there), and never in place of an API key.
+        XCTAssertTrue(V.offersGitHubSignIn(authMethod: "github_token", relay: "wss://cn.relay.kraki.chat"))
+        XCTAssertFalse(V.offersGitHubSignIn(authMethod: "github_token", relay: "wss://kraki.example.com"))
+        XCTAssertFalse(V.offersGitHubSignIn(authMethod: "apikey", relay: "wss://relay.kraki.chat"))
+        XCTAssertFalse(V.offersGitHubSignIn(authMethod: nil, relay: nil))
+    }
+
     /// K-355: a Kraki folder the user can't write to says how to fix it.
     func testUnwritableKrakiFolderSaysHowToFixIt() {
         let phase = TentacleSetupRunner.phase(after: .starting, line: #"{"event":"error","code":"home_not_writable","message":"EACCES"}"#)

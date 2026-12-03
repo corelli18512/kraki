@@ -35,8 +35,8 @@ extension AppState {
         return true
     }
 
-    /// Reuse the locally-installed `kraki` CLI's login (relay + GitHub token
-    /// from `~/.kraki` / `gh auth token`) to authenticate this Mac as an arm
+    /// Reuse the local Kraki's own sign-in (relay + GitHub token or API key
+    /// from `~/.kraki`, `AuthManager.loadCLICredentials`) to authenticate this Mac as an arm
     /// device — no manual pairing required. Returns true when a CLI login was
     /// found and a connection has been started; false when the CLI isn't
     /// installed/logged in (caller falls back to the login screen).
@@ -91,7 +91,7 @@ extension AppState {
     /// was loaded. If `kraki connect` saved another sign-in meanwhile, the
     /// loaded token may be the old one: it is then tied to no sign-in, so the
     /// next launch uses the (new) token instead of this device's challenge.
-    func adoptCLICredentials(_ creds: (relay: String, token: String), signInBeforeLoad: Date?) {
+    func adoptCLICredentials(_ creds: LocalKrakiSignIn, signInBeforeLoad: Date?) {
         if creds.relay != relayURL { relayURL = creds.relay }
         // Sign Out resets AppState's relay but not the socket's, so compare
         // with the socket: only a real change schedules a new connection.
@@ -102,6 +102,7 @@ extension AppState {
         if !storedDevice { authManager?.prepareKeysForTokenSignIn() }
         if socketRelayChanged { wsClient?.setRelayURL(creds.relay) }
         authManager?.cliGitHubToken = creds.token
+        authManager?.cliTokenMethod = creds.method
         authManager?.cliTokenSignInDate = cliSignIn
         KLog.diag(storedDevice ? "Auth: signing in with the stored device (CLI login kept for recovery)" : "Auth: using local CLI login")
         // setRelayURL schedules the replacement connection itself. Calling
