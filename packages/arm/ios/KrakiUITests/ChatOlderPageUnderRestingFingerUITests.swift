@@ -52,9 +52,11 @@ final class ChatOlderPageUnderRestingFingerUITests: XCTestCase {
 
         // The finger rests in the 12 pt side margin (no bubble, so no context
         // menu) until the page has landed under it, then drags 150 pt down the
-        // screen, slowly, and stops before lifting.
+        // screen, slowly, and stops before lifting. The page was requested
+        // during the last flings, a few seconds before the finger went down:
+        // it lands about 16 s into the press and 10 s before the drag.
         let dragged = app.frame.height * 0.17
-        at(0.015, 0.40).press(forDuration: 21, thenDragTo: at(0.015, 0.57), withVelocity: 110, thenHoldForDuration: 0.6)
+        at(0.015, 0.40).press(forDuration: 26, thenDragTo: at(0.015, 0.57), withVelocity: 110, thenHoldForDuration: 0.6)
         settle(1.0)
 
         XCTAssertTrue(first.exists, "message 211 is still on screen after a \(Int(dragged)) pt drag")
