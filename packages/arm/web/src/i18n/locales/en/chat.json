@@ -234,7 +234,12 @@
     "loading": "Loading…",
     "runningLabel": "Running {{tool}}{{headline}}",
     "stoppedLabel": "Stopped {{tool}}{{headline}}",
-    "loadFailed": "Couldn't load: {{error}}"
+    "loadFailed": "Couldn't load: {{error}}",
+    "runningFor": "Running for {{duration}}",
+    "took": "Took {{duration}}",
+    "started": "Started {{time}}",
+    "offlineRanFor": "Computer offline · ran for {{duration}}",
+    "hoursMinutes": "{{hours}}h {{minutes}}m"
   },
   "voice": {
     "dictate": "Dictate",

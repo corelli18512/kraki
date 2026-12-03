@@ -15,6 +15,8 @@ struct MacToolActivityRow: View {
         return (message.payload["success"]?.boolValue ?? true) ? .success : .failure
     }
 
+    private var freeze: ToolTimer.Freeze { status == .running ? appState.toolTimerFreeze(sessionId: sessionId) : .live }
+
     private enum Status {
         case running, success, failure, cancelled
     }
@@ -47,6 +49,7 @@ struct MacToolActivityRow: View {
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
+                ToolStepTime(payload: message.payload, running: status == .running, freeze: freeze)
                 if hasExpandableContent {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11))
@@ -146,6 +149,7 @@ struct MacToolActivityRow: View {
 
     private var expandedContent: some View {
         VStack(alignment: .leading, spacing: 8) {
+            ToolStepDetail(payload: message.payload, running: status == .running, freeze: freeze)
             if let argsRef = message.argsRef {
                 lazySection(title: String(localized: "Arguments"), ref: argsRef)
             } else if let args = message.args, !args.isEmpty {

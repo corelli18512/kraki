@@ -177,6 +177,11 @@ export interface ToolStartMessage extends BaseEnvelope {
     parentToolCallId?: string;
     /** Set when this step dispatched a subagent. */
     subagent?: SubagentInfo;
+    /** When the tool started, by the computer's clock (ISO 8601). Stamped by
+     *  Tentacle, not derived by clients, so a device that joins late (or
+     *  reconnects) still shows how long the tool has really been running.
+     *  Absent from older Tentacles: clients then show no timer. */
+    startedAt?: string;
   };
 }
 
@@ -211,6 +216,11 @@ export interface ToolCompleteMessage extends BaseEnvelope {
      *  `cancelled` means the user aborted; `interrupted` means the turn failed
      *  elsewhere (backend/process/model) and the tool result is unknown. */
     termination?: 'cancelled' | 'interrupted';
+    /** Copied from the matching {@link ToolStartMessage} (ISO 8601). */
+    startedAt?: string;
+    /** How long the tool ran, in milliseconds (computer clock). Absent when
+     *  the start was not seen (older Tentacle, or no `toolCallId`). */
+    durationMs?: number;
     /** Images produced by the tool (e.g. from `kraki-show_image`).
      *  Separate from `resultRef` because images render as a grid below
      *  the chip rather than as an expandable text body. */
@@ -276,6 +286,8 @@ export type CardActionState =
          *  the count is transmitted — the expandable per-tool detail comes from
          *  the TRACE/"Steps" axis, so the live card stays a fixed-size slot. */
         running: number;
+        /** When the longest-running of these tools started (ISO 8601). */
+        startedAt?: string;
       };
     }
   | Pick<PermissionRequest, 'type' | 'payload'>

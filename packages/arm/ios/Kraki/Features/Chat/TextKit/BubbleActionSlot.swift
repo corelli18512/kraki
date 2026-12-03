@@ -64,7 +64,7 @@ struct BubbleActionSlot: View {
             case "tool_batch":
                 let running = action.payload["running"]?.intValue ?? 0
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.mini)
+                    ToolRunningMark(payload: action.payload)
                     Text("\(running) tools running in parallel…")
                         .scaledFont(13).foregroundStyle(Color.textSecondary)
                     Spacer(minLength: 0)
@@ -108,7 +108,7 @@ struct BubbleActionSlot: View {
     private func toolChip(_ m: ChatMessage, running: Bool) -> some View {
         HStack(spacing: 8) {
             if running {
-                ProgressView().controlSize(.mini)
+                ToolRunningMark(payload: m.payload)
             } else {
                 Image(systemName: (m.payload["success"]?.boolValue ?? true) ? "checkmark.circle.fill" : "xmark.circle.fill")
                     .scaledFont(13)

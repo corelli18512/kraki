@@ -101,6 +101,7 @@ function normalise(value: unknown, ids: Map<string, string>): unknown {
 					"updatedAt",
 					"lastActivityAt",
 					"startedAt",
+					"durationMs",
 				].includes(k)
 			)
 				continue;

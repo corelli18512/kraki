@@ -230,9 +230,38 @@ final class ChatViewModel {
         let hidden = Self.cardHiddenByQuestion(card, spine: spine) { id in
             self.questions.contains { $0.id == id }
         }
-        return hidden ? nil : Self.withoutToolsCarriedOverByAnswer(card, spine: spine,
-                                                                    answering: Self.answeringIDs(pendingInputsRaw),
-                                                                    withdrawn: withdrawnQuestions)
+        guard !hidden else { return nil }
+        let shown = Self.withoutToolsCarriedOverByAnswer(card, spine: spine,
+                                                         answering: Self.answeringIDs(pendingInputsRaw),
+                                                         withdrawn: withdrawnQuestions)
+        // The computer is known to be offline: its running tool's timer
+        // stops at when it was last seen (`ToolTimer`).
+        let timed = shown.withTimer(appState?.toolTimerFreeze(sessionId: sessionId) ?? .live)
+        return stampTimerShape(timed)
+    }
+
+    /// Bumped when a running tool's timer changes shape (appears at 10
+    /// minutes, or gains a digit): `card` reads it, so the chat re-syncs the
+    /// live row and re-measures its width. The pill's clock itself ticks in
+    /// its own TimelineView.
+    private var timerShapeTick = 0
+    @ObservationIgnored private var timerShapeWake: (at: Date, item: DispatchWorkItem)?
+
+    private func stampTimerShape(_ card: MessageStore.SessionCard) -> MessageStore.SessionCard {
+        _ = timerShapeTick
+        guard let payload = card.action?.payload, payload["startedAt"] != nil else { return card }
+        let now = Date()
+        if let next = ToolTimer.nextShapeChange(payload, now: now), timerShapeWake?.at != next {
+            timerShapeWake?.item.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.timerShapeWake = nil
+                self.timerShapeTick &+= 1
+            }
+            timerShapeWake = (next, item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, next.timeIntervalSince(now) + 0.05), execute: item)
+        }
+        return card.withTimerShape(now: now)
     }
 
     /// The newest row is a question the user answered, and that answer's echo

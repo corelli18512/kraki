@@ -548,6 +548,24 @@
   font-size: 12px;
 }
 .kslot-tool-name { flex-shrink: 0; font-weight: 600; }
+/* A long-running tool's timer, in the spinner's place. Its height stays within
+ * the row's line box so the bubble does not grow when it appears. */
+.kslot-timer {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+  padding: 0 6px 0 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--k-text-2) 14%, transparent);
+  color: var(--k-text-2);
+  font: 500 12px/14px var(--k-font);
+  font-variant-numeric: tabular-nums;
+}
+.kslot-timer .kspinner { width: 10px; height: 10px; border-width: 1.5px; }
+.kslot-timer-icon { width: 11px; height: 11px; flex-shrink: 0; }
+.kslot-timer.is-offline { padding-left: 5px; }
 .kslot-tool-headline { min-width: 0; overflow: hidden; color: var(--k-text-2); text-overflow: ellipsis; white-space: nowrap; }
 
 .kslot-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -1227,6 +1245,11 @@
 .ktool-name { flex-shrink: 0; border-radius: 4px; padding: 1px 5px; font: 12px/15px var(--k-mono); background: var(--color-surface-tertiary); color: var(--color-label-secondary); }
 .ktool-headline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-label-secondary); font-size: 12px; line-height: 14px; }
 .ktool-chevron { margin-left: auto; flex-shrink: 0; width: 11px; height: 11px; color: var(--color-label-tertiary); }
+/* A step's duration (running: live clock), right-aligned before the chevron. */
+.ktool-time { margin-left: auto; flex-shrink: 0; padding-left: 8px; color: var(--color-label-tertiary); font-size: 12px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.ktool-time.is-running { color: var(--color-label-secondary); }
+.ktool-time + .ktool-chevron { margin-left: 4px; }
+.ktool-meta { margin: 0 0 8px; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .ktool-chevron.is-expanded { transform: rotate(90deg); }
 .ktool-detail { margin-top: 4px; padding: 12px; border-radius: 8px; background: #f3f3f3; color: var(--color-label-secondary); font-size: 11px; line-height: 14px; }
 /* Native quaternary at 50% over the dark Steps surface. */
