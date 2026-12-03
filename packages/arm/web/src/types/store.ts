@@ -76,9 +76,10 @@ export interface AppState {
   // Data
   sessions: Map<string, WebSessionSummary>;
   devices: Map<string, DeviceSummary>;
-  /** The relay's device list arrived in this page load (auth_ok): until then
-   *  `devices` is the persisted copy and its `online` flags are stale, so a
-   *  computer's presence is unknown (hollow ring), not offline. Not persisted. */
+  /** The relay's device list arrived on the current connection (auth_ok):
+   *  before it, and again while this app's own connection is down, `devices`
+   *  and its `online` flags are stale, so a computer's presence is unknown
+   *  (hollow ring), not online or offline. Not persisted. */
   presenceKnown: boolean;
   /** Computers the relay says are online whose `device_greeting` has not
    *  arrived on this connection yet: the amber dot (Swift's
@@ -88,6 +89,9 @@ export interface AppState {
    *  going online (`lib/this-pc-presence`): its sessions read "starting", not
    *  offline. Always null in a browser. Not persisted. */
   thisPCStartingId: string | null;
+  /** Kraki for Windows: computers reached over the local link. Their presence
+   *  stays known while the relay connection is down. Not persisted. */
+  linkedDeviceIds: Set<string>;
   messages: Map<string, ChatMessage[]>;
   cards: Map<string, SessionCard>;
   /** Subscription cards stay hidden until local history reaches this spine seq. */
@@ -190,6 +194,7 @@ export interface AppActions {
   /** Its `device_greeting` arrived: no longer amber. */
   setDeviceGreeted: (deviceId: string) => void;
   setThisPCStartingId: (deviceId: string | null) => void;
+  setDeviceLinked: (deviceId: string, linked: boolean) => void;
   appendMessage: (sessionId: string, message: ChatMessage) => void;
   applyCardMessage: (sessionId: string, content: string, reset?: boolean) => void;
   setCardAction: (sessionId: string, action: CardActionState | null) => void;

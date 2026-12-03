@@ -604,6 +604,7 @@ export class KrakiWSClient {
       this.linkedStops.delete(sessionId);
       if (!linked) stop.onRefused();
     }
+    getStore().setDeviceLinked(tentacleId, linked);
     if (linked) getStore().setDeviceOnline(tentacleId, true);
   }
 

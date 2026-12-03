@@ -20,13 +20,15 @@ export function resolveDevicePresence(online: boolean | undefined, awaitingGreet
   return awaitingGreeting ? 'awaitingGreeting' : 'online';
 }
 
-type PresenceState = Pick<AppState, 'presenceKnown' | 'devices' | 'pendingGreetingIds' | 'thisPCStartingId'>;
+type PresenceState = Pick<AppState, 'presenceKnown' | 'devices' | 'pendingGreetingIds' | 'thisPCStartingId' | 'linkedDeviceIds'>;
 
-/** Unknown before this page load's auth_ok, or for a computer missing from
- *  the device list (as on iPhone). */
+/** Unknown before this connection's auth_ok — also while this app's own
+ *  connection is down, except for a computer on the local link — or for a
+ *  computer missing from the device list (as on iPhone). */
 export function devicePresence(state: PresenceState, deviceId: string | undefined): DevicePresence {
   if (!deviceId) return 'unknown';
-  const online = state.presenceKnown ? state.devices.get(deviceId)?.online : undefined;
+  const known = state.presenceKnown || state.linkedDeviceIds.has(deviceId);
+  const online = known ? state.devices.get(deviceId)?.online : undefined;
   return resolveDevicePresence(online, state.pendingGreetingIds.has(deviceId), state.thisPCStartingId === deviceId);
 }
 
