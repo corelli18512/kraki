@@ -446,6 +446,59 @@ final class BuiltInTentacleTests: XCTestCase {
         XCTAssertEqual(status.detail, TentacleCLIManager.helperDidNotStartMessage)
     }
 
+    /// f2 #3: launchd could not start the helper at all ("The specified path
+    /// is not a bundle", `last exit code = 78: EX_CONFIG`) and a re-register
+    /// did not help. The card said "didn't start … open the logs" after
+    /// 90 s with no logs to open; it now says what is wrong and that a
+    /// restart fixes it, as soon as the re-register had its chance.
+    func testHelperMacOSCannotOpenSaysRestartTheMac() {
+        func state(down: TimeInterval, sinceReRegister: TimeInterval? = 31, exit: Int?) -> TentacleCLIManager.DaemonState {
+            TentacleCLIManager.registeredButNotRunningState(
+                down: down, launchdDomainStuck: false, sinceReRegister: sinceReRegister, lastExitCode: exit)
+        }
+        let notOpened = TentacleCLIManager.DaemonState.error(TentacleCLIManager.helperNotOpenedMessage)
+        XCTAssertEqual(state(down: 46, exit: 78), notOpened)
+        XCTAssertEqual(state(down: 46, sinceReRegister: nil, exit: 78), notOpened)
+        XCTAssertEqual(state(down: 46, sinceReRegister: 10, exit: 78), .stopped, "the re-register gets its time first")
+        XCTAssertEqual(state(down: 30, exit: 78), .stopped)
+        XCTAssertEqual(state(down: 46, exit: 1), .stopped, "another exit keeps the slow-start grace")
+        XCTAssertEqual(state(down: 91, exit: nil), .error(TentacleCLIManager.helperDidNotStartMessage))
+        XCTAssertTrue(TentacleCLIManager.restartFixes(TentacleCLIManager.helperNotOpenedMessage))
+        XCTAssertTrue(TentacleCLIManager.restartFixes(TentacleCLIManager.launchdStuckMessage))
+        XCTAssertFalse(TentacleCLIManager.restartFixes(TentacleCLIManager.helperDidNotStartMessage))
+
+        // `launchctl print gui/501/chat.kraki.mac.tentacle` on the f2 Mac.
+        let print = """
+        gui/501/chat.kraki.mac.tentacle = {
+        \tactive count = 0
+        \tstate = spawn scheduled
+        \tprogram identifier = Contents/Library/Helpers/Kraki.app/Contents/MacOS/kraki (mode: 2)
+        \tBTM uuid = 38AEF47F-5597-4B9A-8F29-8A2DEF54993B
+        \truns = 1455
+        \tlast exit code = 78: EX_CONFIG
+        }
+        """
+        XCTAssertEqual(TentacleCLIManager.lastExitCode(fromLaunchctlPrint: print), 78)
+        XCTAssertNil(TentacleCLIManager.lastExitCode(fromLaunchctlPrint: "\tlast exit code = (never exited)"))
+        XCTAssertNil(TentacleCLIManager.lastExitCode(fromLaunchctlPrint: "garbage"))
+    }
+
+    /// f2 #3: signed in from Terminal (`kraki setup`) while setup showed Sign
+    /// in, setup moved to "Bringing this Mac online…" but nothing started the
+    /// job (no SMAppService registration for minutes, `kraki status`:
+    /// stopped). Reaching the background step now starts it; a sign-in in
+    /// setup starts it itself.
+    func testReachingTheBackgroundStepStartsThisMacsKraki() {
+        typealias V = BuiltInSetupView
+        XCTAssertTrue(V.startsDaemonOnEntering(.background, from: .signIn, runnerPhase: .idle))
+        XCTAssertTrue(V.startsDaemonOnEntering(.background, from: .detecting, runnerPhase: .idle))
+        XCTAssertTrue(V.startsDaemonOnEntering(.background, from: .signIn, runnerPhase: .failed(message: "x")))
+        XCTAssertFalse(V.startsDaemonOnEntering(.background, from: .background, runnerPhase: .idle))
+        XCTAssertFalse(V.startsDaemonOnEntering(.background, from: .signIn, runnerPhase: .done(username: "a")),
+                       "setup's own sign-in starts it")
+        XCTAssertFalse(V.startsDaemonOnEntering(.done, from: .background, runnerPhase: .idle))
+    }
+
     /// The idle pane swaps the composer for the couldn't-run card only for a
     /// real start failure, not for one failed status poll (K-351).
     func testOnlyAStartFailureReplacesTheComposer() {

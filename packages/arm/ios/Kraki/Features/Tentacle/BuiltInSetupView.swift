@@ -147,10 +147,13 @@ struct BuiltInSetupView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .onChange(of: currentStep) { _, step in
+        .onChange(of: currentStep) { previous, step in
             if step == .done, !finished {
                 finished = true
                 onFinished()
+            }
+            if Self.startsDaemonOnEntering(step, from: previous, runnerPhase: runner.phase) {
+                Task { await tentacleCLI.startDaemon() }
             }
         }
         .onChange(of: runner.phase) { _, phase in
@@ -210,6 +213,19 @@ struct BuiltInSetupView: View {
         guard !finished else { return }
         finished = true
         onFinished()
+    }
+
+    /// The background step starts this Mac's Kraki when setup reaches it
+    /// while shown, not only when the window opens on it (`.task`): signed in
+    /// from Terminal (`kraki setup`) while setup was on Sign in, it showed
+    /// "Bringing this Mac online…" and never registered the job (f2 #3).
+    /// A sign-in in setup starts it itself (runner `.done`).
+    static func startsDaemonOnEntering(_ step: Step, from previous: Step, runnerPhase: TentacleSetupRunner.Phase) -> Bool {
+        guard step == .background, previous != .background else { return false }
+        switch runnerPhase {
+        case .idle, .failed: return true
+        default: return false
+        }
     }
 
     /// The background step shows a card the user has to act on.
@@ -475,23 +491,24 @@ struct BuiltInSetupView: View {
         case .error(let message):
             StepCard(title: String(localized: "Kraki couldn't start"), detail: message) {
                 HStack(spacing: 10) {
-                    if message == TentacleCLIManager.launchdStuckMessage {
+                    if TentacleCLIManager.restartFixes(message) {
                         // macOS's own "Are you sure you want to restart?" dialog.
                         Button("Restart Mac…") {
                             NSAppleScript(source: "tell application \"loginwindow\" to «event aevtrrst»")?.executeAndReturnError(nil)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(Color.krakiPrimary)
-                    }
-                    if message == TentacleCLIManager.launchdStuckMessage {
                         Button("Try Again") { Task { await tentacleCLI.startDaemon() } }
                     } else {
                         Button("Try Again") { Task { await tentacleCLI.startDaemon() } }
                             .buttonStyle(.borderedProminent)
                             .tint(Color.krakiPrimary)
                     }
-                    Button("Show Logs") {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: tentacleCLI.logsDirectory, isDirectory: true))
+                    // The helper never ran when macOS can't open it: no logs.
+                    if message != TentacleCLIManager.helperNotOpenedMessage {
+                        Button("Show Logs") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: tentacleCLI.logsDirectory, isDirectory: true))
+                        }
                     }
                     Button("Not Now") { finish() }
                 }

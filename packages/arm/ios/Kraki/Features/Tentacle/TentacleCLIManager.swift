@@ -102,6 +102,10 @@ final class TentacleCLIManager {
     @ObservationIgnored private var lastKickstartAt: Date?
     @ObservationIgnored private var onDemandCheckedAt: Date?
     @ObservationIgnored private var launchdDomainStuck = false
+    /// launchd's `last exit code` for the built-in job while it stays down
+    /// (78: launchd could not start the helper at all), and when it was read.
+    @ObservationIgnored private var jobLastExitCode: Int?
+    @ObservationIgnored private var jobExitCheckedAt: Date?
     @ObservationIgnored private var reRegisteredThisLaunch = false
     /// When the built-in job was last re-registered: the job gets time to
     /// come up after that before it counts as failed.
@@ -406,10 +410,17 @@ final class TentacleCLIManager {
                     if stuck { KLog.diag("[Tentacle] launchd domain is in on-demand-only mode; daemon cannot start") }
                 }
             }
+            // Why it is down, as launchd recorded it (read every 30 s).
+            if down > Self.helperNotOpenedGrace,
+               jobExitCheckedAt.map({ now.timeIntervalSince($0) >= 30 }) ?? true {
+                jobExitCheckedAt = now
+                jobLastExitCode = await registeredJobLastExitCode()
+            }
             notRunningVerdict = Self.registeredButNotRunningState(
                 down: down,
                 launchdDomainStuck: stuck,
-                sinceReRegister: reRegisteredAt.map { now.timeIntervalSince($0) }
+                sinceReRegister: reRegisteredAt.map { now.timeIntervalSince($0) },
+                lastExitCode: jobLastExitCode
             )
         } else {
             // Running, or not registered to run: the next stretch down starts
@@ -418,6 +429,8 @@ final class TentacleCLIManager {
             notRunningSince = nil
             lastKickstartAt = nil
             launchdDomainStuck = false
+            jobLastExitCode = nil
+            jobExitCheckedAt = nil
         }
 
         if running, let pid {
@@ -570,6 +583,14 @@ final class TentacleCLIManager {
         guard let result = await runCapturing(binary: "/bin/launchctl", args: ["print", "gui/\(getuid())"]),
               result.exitCode == 0 else { return false }
         return Self.onDemandCount(fromLaunchctlPrint: result.stdout) > 0
+    }
+
+    /// `last exit code` launchd recorded for the built-in job, or nil.
+    private func registeredJobLastExitCode() async -> Int? {
+        guard let result = await runCapturing(
+            binary: "/bin/launchctl", args: ["print", "gui/\(getuid())/\(builtIn.label)"]
+        ), result.exitCode == 0 else { return nil }
+        return Self.lastExitCode(fromLaunchctlPrint: result.stdout)
     }
 
     /// The bundle-relative program launchd recorded for the built-in job
@@ -756,6 +777,17 @@ extension TentacleCLIManager {
         return 0
     }
 
+    /// `last exit code = 78: EX_CONFIG` → 78.
+    nonisolated static func lastExitCode(fromLaunchctlPrint output: String) -> Int? {
+        for line in output.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("last exit code = ") else { continue }
+            let value = trimmed.dropFirst("last exit code = ".count).prefix { $0.isNumber || $0 == "-" }
+            return Int(value)
+        }
+        return nil
+    }
+
     nonisolated static func programIdentifier(fromLaunchctlPrint output: String) -> String? {
         for line in output.split(separator: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -780,6 +812,21 @@ extension TentacleCLIManager {
 
     nonisolated static let helperDidNotStartMessage =
         String(localized: "Kraki didn't start on this Mac. Try again, or open the logs to see why.")
+
+    /// launchd cannot start the helper at all (exit 78, EX_CONFIG), also
+    /// after a re-register: macOS lost track of the app the background item
+    /// belongs to (f2: "The specified path is not a bundle", Login Items
+    /// listing it as "kraki" from an unidentified developer). Only a restart
+    /// cleared it; nothing ran, so there are no logs to show.
+    nonisolated static let helperNotOpenedMessage =
+        String(localized: "macOS can't open Kraki's background item right now, so this Mac can't go online. Restart your Mac to fix this; Kraki goes online by itself after the restart. Until then, Login Items may list it as \"kraki\" from an unidentified developer.")
+
+    /// launchd's exit code when it cannot start the job's program.
+    nonisolated static let launchdSpawnFailedExitCode = 78
+
+    /// Down this long with launchd's spawn failure (and past the re-register
+    /// grace) is reported as `helperNotOpenedMessage`.
+    nonisolated static let helperNotOpenedGrace: TimeInterval = 45
 
     /// One `kraki status --json` poll failed or timed out; the next poll
     /// usually succeeds.
@@ -810,11 +857,20 @@ extension TentacleCLIManager {
     /// (it was shown as a plain "offline" forever, e.g. launchd "spawn
     /// failed" exit 78 after the app was renamed or moved).
     nonisolated static func registeredButNotRunningState(
-        down: TimeInterval, launchdDomainStuck: Bool, sinceReRegister: TimeInterval?
+        down: TimeInterval, launchdDomainStuck: Bool, sinceReRegister: TimeInterval?, lastExitCode: Int? = nil
     ) -> DaemonState {
         if launchdDomainStuck, down > launchdStuckGrace { return .error(launchdStuckMessage) }
-        guard down > builtInStartGrace, (sinceReRegister ?? .infinity) > reRegisterGrace else { return .stopped }
+        let pastReRegister = (sinceReRegister ?? .infinity) > reRegisterGrace
+        if lastExitCode == launchdSpawnFailedExitCode, down > helperNotOpenedGrace, pastReRegister {
+            return .error(helperNotOpenedMessage)
+        }
+        guard down > builtInStartGrace, pastReRegister else { return .stopped }
         return .error(helperDidNotStartMessage)
+    }
+
+    /// Restarting the Mac is the next step (the couldn't-start card offers it).
+    nonisolated static func restartFixes(_ message: String) -> Bool {
+        message == launchdStuckMessage || message == helperNotOpenedMessage
     }
 
     /// Quit Kraki and go offline: stop the daemon and never start it again

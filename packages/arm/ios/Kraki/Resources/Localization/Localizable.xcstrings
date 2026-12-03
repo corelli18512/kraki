@@ -284,6 +284,16 @@
         }
       }
     },
+    "macOS can't open Kraki's background item right now, so this Mac can't go online. Restart your Mac to fix this; Kraki goes online by itself after the restart. Until then, Login Items may list it as \"kraki\" from an unidentified developer." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 现在无法打开 Kraki 的后台项目，所以这台 Mac 无法上线。请重新启动 Mac 来解决；重启后 Kraki 会自动上线。在此之前，“登录项”可能会把它显示为来自身份不明开发者的“kraki”。"
+          }
+        }
+      }
+    },
     "Not delivered. %@" : {
       "localizations" : {
         "zh-Hans" : {
