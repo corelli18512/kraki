@@ -16,7 +16,7 @@ CLI bridge that connects your coding machine to Kraki.
 
 Kraki runs next to your coding agent, connects to a relay, and lets you watch and steer sessions from your phone or another device.
 
-Right now the main supported agent flow is GitHub Copilot CLI.
+It works with Claude Code, Codex, GitHub Copilot and Pi.
 
 ## Install
 
@@ -27,7 +27,7 @@ curl -fsSL https://app.kraki.chat/install.sh | bash
 # Windows (PowerShell)
 irm https://app.kraki.chat/install.ps1 | iex
 
-# or with npm (all platforms)
+# or with npm (all platforms; needs Node.js 22.13+ or 20.19+)
 npm i -g @kraki/tentacle
 kraki
 ```
@@ -36,8 +36,10 @@ Or [download the binary manually](https://github.com/corelli18512/kraki/releases
 
 ## Requirements
 
-- GitHub Copilot CLI installed on the coding machine
-- A browser or phone to connect to the Kraki web app
+- At least one supported coding agent on the coding machine: Claude Code, Codex, GitHub Copilot CLI or Pi
+  (`kraki agents` checks them)
+- For the npm install: Node.js 22.13+ or 20.19+
+- A phone, Mac or browser to use Kraki from: the iPhone app, Kraki for Mac, or the web app
 
 ## Quick start
 
@@ -75,7 +77,7 @@ kraki stop     # stop the local daemon
 
 ## Use your own relay
 
-Start a relay with `@kraki/head`:
+Start a relay with `@kraki/head` (needs Node.js 22.14 or newer):
 
 ```bash
 npx @kraki/head
@@ -85,7 +87,30 @@ npm i -g @kraki/head
 kraki-relay
 ```
 
-Then point tentacle setup at your own relay URL instead of the hosted default.
+Then point `kraki` at it during setup. There is no `--relay` option on plain `kraki`; use the setup wizard:
+
+```bash
+KRAKI_RELAY_URL=ws://127.0.0.1:4000 kraki
+```
+
+```powershell
+# Windows PowerShell
+$env:KRAKI_RELAY_URL = "ws://127.0.0.1:4000"; kraki
+```
+
+or set it up without prompts, then start it:
+
+```bash
+kraki setup --headless --relay wss://relay.example.com --auth open      # shared key in ~/.kraki/channel.key
+kraki setup --headless --relay wss://relay.example.com --auth apikey --api-key '<API_KEY of the relay>'
+kraki start
+```
+
+`--auth` must match the relay: `open` (with `OPEN_SHARED_KEY` on the relay, put the same key in
+`~/.kraki/channel.key` first), `apikey` or `github` (use the wizard for GitHub sign-in). The relay URL is
+saved in `~/.kraki/config.json`; to move a computer that's already set up, run `kraki stop` first, and
+`kraki setup` instead of `kraki` for the wizard. See the [self-hosting guide](https://github.com/corelli18512/kraki/blob/main/docs/self-hosting.md#connect-your-computers)
+for sign-in modes, TLS (the web app needs `wss://` for a relay on another machine) and phones.
 
 ## Links
 
