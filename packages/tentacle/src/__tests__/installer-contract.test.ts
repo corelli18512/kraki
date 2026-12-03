@@ -147,7 +147,7 @@ for (const installerPath of installerPaths) {
     it('without a terminal (ssh host \'curl … | bash\') says to run kraki instead of a raw /dev/tty error (QA f3 #9)', () => {
       if (process.platform === 'win32') return;
       const bin = mkdtempSync(join(tmpdir(), 'kraki-inst-notty-'));
-      stubBin(bin, 'kraki', 'echo SETUP-RAN');
+      stubBin(bin, 'kraki', 'case "$1" in status) echo \'{"ok":true,"config":{"exists":false}}\' ;; *) echo SETUP-RAN ;; esac');
       // detached = a new session with no controlling terminal, like `ssh host 'cmd'`.
       const result = spawnSync('sh', ['-c', `${functions}\nINSTALL_DIR=${bin}; BINARY_NAME=kraki\nrun_setup\necho STARTING`], {
         encoding: 'utf8', env: { PATH: process.env.PATH }, detached: true,
@@ -156,6 +156,21 @@ for (const installerPath of installerPaths) {
       expect(result.stdout).not.toContain('SETUP-RAN');
       expect(result.stdout).not.toContain('STARTING');
       expect(result.stderr).not.toContain('/dev/tty');
+      expect(result.status).toBe(0);
+    });
+
+    it('without a terminal, an upgrade of a set-up computer starts the daemon it stopped again', () => {
+      if (process.platform === 'win32') return;
+      const bin = mkdtempSync(join(tmpdir(), 'kraki-inst-notty-upgrade-'));
+      const status = '{"ok":true,"version":"1.0.0","daemon":{"running":false,"pid":null,"managedLabel":null},"config":{"exists":true,"relay":"wss://relay.example"}}';
+      stubBin(bin, 'kraki', `case "$1" in status) echo '${status}' ;; start) echo DAEMON-STARTED ;; *) echo SETUP-RAN ;; esac`);
+      const result = spawnSync('sh', ['-c', `${functions}\nINSTALL_DIR=${bin}; BINARY_NAME=kraki\nrun_setup\nstart_daemon`], {
+        encoding: 'utf8', env: { PATH: process.env.PATH }, detached: true,
+      });
+      expect(result.stdout).toContain('No terminal — keeping the existing Kraki setup.');
+      expect(result.stdout).not.toContain('run `kraki` to finish setup');
+      expect(result.stdout).not.toContain('SETUP-RAN');
+      expect(result.stdout).toContain('DAEMON-STARTED');
       expect(result.status).toBe(0);
     });
 
