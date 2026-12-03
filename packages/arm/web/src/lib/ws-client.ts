@@ -78,7 +78,14 @@ export class KrakiWSClient {
   private headTakesAppVisibility = false;
   /** What this connection last told the Head; the Head starts at visible. */
   private reportedVisible = true;
-  private inboundCrypto = new OrderedCrypto();
+  // A decrypted message that threw on its way into the store (p13 F1: React
+  // #185 during a catch-up burst) left its session half-applied, and nothing
+  // redid it until some later reconnect: resync that session at once.
+  private inboundCrypto = new OrderedCrypto((inner) => {
+    const message = inner as { sessionId?: unknown; payload?: { sessionId?: unknown } } | null;
+    const sessionId = message?.sessionId ?? message?.payload?.sessionId;
+    if (typeof sessionId === 'string' && sessionId) this.subscription.resync(sessionId);
+  });
   private outboundCrypto = new OrderedCrypto();
   private identityEpoch = 0;
   private headEpoch = 0;
@@ -613,6 +620,7 @@ export class KrakiWSClient {
       this.linkedStops.delete(sessionId);
       if (!linked) stop.onRefused();
     }
+    getStore().setDeviceLinked(tentacleId, linked);
     if (linked) getStore().setDeviceOnline(tentacleId, true);
   }
 

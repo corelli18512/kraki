@@ -466,6 +466,47 @@ describe('KrakiWSClient', () => {
       expect(useStore.getState().cards.get('sess-1')?.text).toBe('Reset');
     });
 
+    // p13 F1: a delivery that threw (React #185 during a catch-up burst) left
+    // the reply stalled until an unrelated reconnect resynced it.
+    it('re-asks the session snapshot at once when an ordered delivery throws', async () => {
+      const client = new KrakiWSClient('ws://localhost:9999');
+      vi.spyOn(messageProvider, 'reconcileTail').mockImplementation(() => {});
+      await connectAndAuth(client);
+      const subscriptions = () => lastWsInstance.sentMessages.map(decodePulseSend)
+        .filter((m) => m?.type === 'set_session_subscription');
+      const before = subscriptions().length;
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(useStore.getState(), 'applyCardMessage').mockImplementationOnce(() => {
+        throw new Error('Maximum update depth exceeded');
+      });
+
+      receiveInner({
+        type: 'agent_message_delta', deviceId: 'dev-1', seq: 3, timestamp: '', sessionId: 'sess-1',
+        payload: { content: 'Lost line' },
+      });
+
+      expect(consoleError).toHaveBeenCalledWith('Ordered crypto delivery failed', expect.any(Error));
+      await vi.waitFor(() => expect(subscriptions().length).toBe(before + 1));
+      expect(subscriptions().at(-1)?.payload).toMatchObject({ sessionId: 'sess-1' });
+      receiveInner({
+        type: 'session_subscription_set', deviceId: 'dev-1', seq: 4, timestamp: '',
+        payload: {
+          accepted: true, sessionId: 'sess-1',
+          snapshot: {
+            digest: { id: 'sess-1', agent: 'copilot', state: 'active', mode: 'execute', lastSeq: 0, readSeq: 0, messageCount: 0, createdAt: '' },
+            spineHeadSeq: 0,
+            card: { draft: 'Lost line', action: null },
+          },
+        },
+      });
+      expect(useStore.getState().cards.get('sess-1')?.text).toBe('Lost line');
+      receiveInner({
+        type: 'agent_message_delta', deviceId: 'dev-1', seq: 5, timestamp: '', sessionId: 'sess-1',
+        payload: { content: ' and more' },
+      });
+      expect(useStore.getState().cards.get('sess-1')?.text).toBe('Lost line and more');
+    });
+
     it('accepts authoritative read cursor rollbacks and later advances', async () => {
       const client = new KrakiWSClient('ws://localhost:9999');
       await connectAndAuth(client);

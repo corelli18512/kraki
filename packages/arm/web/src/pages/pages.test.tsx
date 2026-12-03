@@ -91,23 +91,9 @@ describe('DashboardPage', () => {
     }
   });
 
-  it('does not ask GitHub for the Mac download on every load of the sign-in page (K-324)', () => {
-    useStore.getState().setStatus('awaiting_login');
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = fetchMock as typeof fetch;
-    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)');
-    try {
-      renderWithRoute('/', <DashboardPage />);
-      expect(screen.getByText("Use this Mac's coding agents? Download Kraki for Mac")).toBeInTheDocument();
-      expect(fetchMock).not.toHaveBeenCalled();
-    } finally {
-      globalThis.fetch = realFetch;
-      agent.mockRestore();
-    }
-  });
-
-  it('leaves Cmd/Ctrl/middle clicks on the Mac download to the browser (K-324)', () => {
+  // QA w0 P1-3: the link opened a GitHub release search that listed old
+  // releases. It is the site's download route, like the site, README and docs.
+  it('links Kraki for Mac to kraki.chat/download/mac and never asks GitHub (K-324)', () => {
     useStore.getState().setStatus('awaiting_login');
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
     const realFetch = globalThis.fetch;
@@ -116,10 +102,7 @@ describe('DashboardPage', () => {
     try {
       renderWithRoute('/', <DashboardPage />);
       const link = screen.getByText("Use this Mac's coding agents? Download Kraki for Mac").closest('a')!;
-      for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }]) {
-        // Not prevented: the browser opens the releases-page href itself.
-        expect(fireEvent.click(link, init)).toBe(true);
-      }
+      expect(link).toHaveAttribute('href', 'https://kraki.chat/download/mac');
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = realFetch;

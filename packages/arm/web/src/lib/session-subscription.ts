@@ -94,6 +94,15 @@ export class SessionSubscriptionController {
     this.drive();
   }
 
+  /** A message of this session failed on its way into the store (its ACK
+   *  included): ask its Tentacle again now for the snapshot (live card and
+   *  spine head), as a reconnect would. A request in flight brings one anyway. */
+  resync(sessionId: string): void {
+    if (sessionId !== this.desiredSessionId || this.inFlight) return;
+    if (this.confirmedSessionId === sessionId) this.confirmedSessionId = null;
+    this.drive();
+  }
+
   /** Current post-auth session_list from this tentacle is the inbound barrier. */
   onSessionList(tentacleId: string): void {
     this.barriers.add(tentacleId);
