@@ -187,7 +187,8 @@ struct StepsSheetView: View {
                 inlineArgs: message.args,
                 sessionId: sessionId,
                 success: message.payload["success"]?.boolValue,
-                cancelled: message.cancelled
+                cancelled: message.cancelled,
+                timing: message.payload
             )
         case "agent_message", "agent_narration":
             if let content = message.content, !content.isEmpty {

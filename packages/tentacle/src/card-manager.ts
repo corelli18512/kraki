@@ -1,4 +1,5 @@
 import type { CardActionState } from '@kraki/protocol';
+import { earliestStartedAt } from './tool-timing.js';
 
 /** A running tool step occupying (or eligible to occupy) the slot. */
 type RunningTool = Extract<CardActionState, { type: 'tool_start' }>;
@@ -119,7 +120,7 @@ export class CardManager {
     if (a.type === 'tool_start' || a.type === 'tool_complete') {
       return `${a.type}:${a.payload.toolCallId ?? a.payload.headline}`;
     }
-    if (a.type === 'tool_batch') return `batch:${a.payload.running}`;
+    if (a.type === 'tool_batch') return `batch:${a.payload.running}:${a.payload.startedAt ?? ''}`;
     if (a.type === 'permission') return `permission:${a.payload.id}:${a.payload.cancelled ? 'cancelled' : a.payload.decision ?? ''}`;
     if (a.type === 'user_abort') return `user_abort:${a.payload.abortedAt}`;
     return `failed:${a.payload.failedAt}:${a.payload.code ?? ''}:${a.payload.message}`;
@@ -139,7 +140,9 @@ export class CardManager {
     const n = visible.length;
     if (n === 0) return null;
     if (n === 1) return visible[0];
-    return { type: 'tool_batch', payload: { running: n } };
+    // The batch's timer runs from its longest-running tool.
+    const startedAt = earliestStartedAt(visible.map((t) => t.payload.startedAt));
+    return { type: 'tool_batch', payload: { running: n, ...(startedAt && { startedAt }) } };
   }
 
   /** Broadcast the current action if it changed since last send. */

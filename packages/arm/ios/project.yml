@@ -277,6 +277,7 @@ targets:
     sources:
       - path: KrakiMacTests
       - path: KrakiTests/SubagentStepsTests.swift
+      - path: KrakiTests/ToolTimerTests.swift
       - path: KrakiTests/LiveTraceTargetTests.swift
       - path: KrakiTests/NativeSessionPreviewGlyphTests.swift
       - path: KrakiTests/NativeStyleTests.swift
@@ -404,6 +405,7 @@ targets:
       - path: Kraki/Features/Auth/GitHubMark.swift
       - path: Kraki/Features/Auth/MacSetupIntro.swift
       - path: Kraki/Features/Chat/ToolChipHeader.swift
+      - path: Kraki/Features/Chat/ToolTimerViews.swift
       - path: Kraki/Features/Chat/ChatViewModel.swift
       - path: Kraki/Features/Chat/TurnSpineProjection.swift
       - path: Kraki/Features/Chat/ChatLoadingState.swift

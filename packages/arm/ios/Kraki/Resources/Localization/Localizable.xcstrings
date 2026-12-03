@@ -2,6 +2,50 @@
   "sourceLanguage" : "en",
   "strings" : {
     "" : {},
+    "Computer offline · ran for %@" : {
+      "comment" : "Tool timer: the computer went offline while this tool was running.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑离线 · 离线前已运行 %@"
+          }
+        }
+      }
+    },
+    "Running for %@" : {
+      "comment" : "Tool timer: how long a running tool has run.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已运行 %@"
+          }
+        }
+      }
+    },
+    "Started %@" : {
+      "comment" : "Tool timer: when a tool started (a time, or a date and time).",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始于 %@"
+          }
+        }
+      }
+    },
+    "Took %@" : {
+      "comment" : "Tool timer: how long a finished tool ran.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用时 %@"
+          }
+        }
+      }
+    },
     "  %lld added — tap to expand" : {
       "localizations" : {
         "zh-Hans" : {

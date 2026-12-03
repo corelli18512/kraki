@@ -324,6 +324,12 @@ final class DeviceStore {
     }
 
     func setOnline(_ id: String, _ online: Bool) {
+        if !online, devices[id]?.online == true {
+            // Going offline now: it was last seen now (`device_left` carries
+            // no time), so "Last online" and a stopped tool timer show when
+            // it left (web `setDeviceOnline`).
+            devices[id]?.lastSeen = ISO8601.withFractional.string(from: Date())
+        }
         devices[id]?.online = online
         if online {
             // A computer coming online → mark pending. The greeting we

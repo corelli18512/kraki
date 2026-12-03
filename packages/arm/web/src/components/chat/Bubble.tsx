@@ -219,7 +219,7 @@ function AgentRow({ row, ctx }: { row: ChatRow; ctx: BubbleContext }) {
             {hasBody && (live ? <StreamingMarkdown text={text} /> : <Markdown text={text} />)}
             {action && (
               <div className={`kslot ${hasBody ? '' : 'kslot-alone'}`}>
-                <ActionSlot action={action} handlers={ctx} />
+                <ActionSlot action={action} handlers={ctx} sessionId={ctx.sessionId} />
               </div>
             )}
             {reports.length > 0 && <HtmlArtifactCards artifacts={reports} onOpen={ctx.onOpenArtifact} />}

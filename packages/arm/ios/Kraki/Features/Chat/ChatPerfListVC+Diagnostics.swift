@@ -86,6 +86,10 @@ extension ChatPerfListVC {
             hasher.combine(action.permissionId)
             hasher.combine(action.questionId)
             hasher.combine(action.payload["running"]?.intValue ?? 0)
+            // Tool timer: when it started and whether it is stopped (offline).
+            hasher.combine(action.payload["startedAt"]?.stringValue)
+            hasher.combine(action.payload[ToolTimer.frozenAtKey]?.doubleValue)
+            hasher.combine(action.payload[ToolTimer.shapeKey]?.stringValue)
             hasher.combine(action.toolDescription)
             hasher.combine(action.choices)
             hasher.combine(action.payload["message"]?.stringValue)

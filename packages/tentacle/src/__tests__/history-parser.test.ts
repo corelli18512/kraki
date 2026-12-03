@@ -40,6 +40,18 @@ describe('history-parser', () => {
       expect(messages.every((m) => typeof m.payload === 'string')).toBe(true);
     });
 
+    it('stamps a tool start with the event\'s own time (its running age)', () => {
+      const events = [
+        makeEvent('tool.execution_start', { toolName: 'bash', arguments: { command: 'sleep 9' }, toolCallId: 'tc-1' }, '2026-04-10T12:01:00Z'),
+      ].join('\n');
+      writeFileSync(join(dir, 'events.jsonl'), events, 'utf8');
+
+      const { messages } = parseEventsFile(join(dir, 'events.jsonl'));
+
+      expect(messages[0].type).toBe('tool_start');
+      expect(JSON.parse(messages[0].payload).startedAt).toBe('2026-04-10T12:01:00Z');
+    });
+
     it('should extract metadata from session.start', () => {
       const events = [
         makeEvent('session.start', {

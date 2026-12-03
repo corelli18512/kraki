@@ -449,7 +449,9 @@ export const useStore = create<Store>()(persist((set, get) => ({
       const device = state.devices.get(deviceId);
       if (!device) return state;
       const next = new Map(state.devices);
-      next.set(deviceId, { ...device, online });
+      // Going offline now: it was last seen now (device_left carries no time),
+      // so "Last online" and a stopped tool timer show when it left.
+      next.set(deviceId, device.online && !online ? { ...device, online, lastSeen: new Date().toISOString() } : { ...device, online });
       // A computer coming online: amber until its greeting follows. Already
       // online (a greeting re-asserting it): unchanged.
       const pendingGreetingIds = device.online && online
