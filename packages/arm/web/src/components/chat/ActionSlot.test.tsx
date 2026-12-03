@@ -50,13 +50,16 @@ describe('ActionSlot running-tool timer', () => {
   });
 
   it('stops at when the computer went offline, with the offline mark', () => {
-    const lastSeen = new Date(Date.now() - 60 * 60_000).toISOString();
+    // One clock read for both, so the stopped time is exactly 30 minutes.
+    const now = Date.now();
+    const lastSeen = new Date(now - 60 * 60_000).toISOString();
+    const startedAt = new Date(now - 90 * 60_000).toISOString();
     useStore.setState({
       presenceKnown: true,
       sessions: new Map([['s', { id: 's', deviceId: 'mac' } as never]]),
       devices: new Map([['mac', { id: 'mac', name: 'Mac', role: 'tentacle', online: false, lastSeen } as never]]),
     });
-    render(<ActionSlot action={tool(startedMinutesAgo(90))} handlers={{}} sessionId="s" />);
+    render(<ActionSlot action={tool(startedAt)} handlers={{}} sessionId="s" />);
     const timer = screen.getByTestId('tool-timer');
     expect(timer).toHaveClass('is-offline');
     expect(timer).toHaveTextContent('30:0');

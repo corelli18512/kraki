@@ -5,6 +5,12 @@
  * the tool has really been running, not the time since it was told.
  */
 
+/** Key of an in-flight tool's start time: agents may reuse a toolCallId in
+ *  another session, so it is scoped to the session. */
+export function toolTimingKey(sessionId: string, toolCallId: string): string {
+  return `${sessionId}\u0000${toolCallId}`;
+}
+
 /** `startedAt` / `durationMs` of a tool that started at `startedAtMs` (epoch
  *  ms) and ends `now`. Empty when the start is unknown. */
 export function toolTiming(startedAtMs: number | undefined, now = Date.now()): { startedAt?: string; durationMs?: number } {

@@ -2,7 +2,7 @@
 
 import { DEFAULT_SESSION_MODE, toWireSessionMode } from '@kraki/protocol';
 import { makeHeadline } from '../tool-headline.js';
-import { toolTiming } from '../tool-timing.js';
+import { toolTiming, toolTimingKey } from '../tool-timing.js';
 import { RelayClient } from '../relay-client.js';
 import { addOpenQuestion, removeOpenQuestion, soleOpenQuestion } from './questions.js';
 import { acceptsAdapterEvent, acceptsAdapterTurn, beginAgentInitiatedTurn, clearCompacting, purgeSessionToolState, resolveTurnIdle, setCompacting, settleAdapterIdle } from './turns.js';
@@ -182,7 +182,7 @@ export function wireAdapterEvents(client: RelayClient): void {
     const startedAtMs = Date.now();
     const startedAt = new Date(startedAtMs).toISOString();
     if (event.toolCallId) {
-      client.toolStartedAtByToolCallId.set(event.toolCallId, startedAtMs);
+      client.toolStartedAtByToolCallId.set(toolTimingKey(sessionId, event.toolCallId), startedAtMs);
       client.lastArgsByToolCallId.set(event.toolCallId, event.args ?? {});
       if (argsRef) client.lastArgsRefByToolCallId.set(event.toolCallId, argsRef);
       let inflight = client.sessionToolCallIds.get(sessionId);
@@ -247,9 +247,9 @@ export function wireAdapterEvents(client: RelayClient): void {
     const argsRef = client.lastArgsRefByToolCallId.get(event.toolCallId ?? '');
     // Ship stashed args inline when below the offload floor
     const inlineArgs = !argsRef && stashedArgs && Object.keys(stashedArgs).length > 0 ? stashedArgs : undefined;
-    const timing = toolTiming(client.toolStartedAtByToolCallId.get(event.toolCallId ?? ''));
+    const timing = toolTiming(event.toolCallId ? client.toolStartedAtByToolCallId.get(toolTimingKey(sessionId, event.toolCallId)) : undefined);
     if (event.toolCallId) {
-      client.toolStartedAtByToolCallId.delete(event.toolCallId);
+      client.toolStartedAtByToolCallId.delete(toolTimingKey(sessionId, event.toolCallId));
       client.lastArgsByToolCallId.delete(event.toolCallId);
       client.lastArgsRefByToolCallId.delete(event.toolCallId);
       const inflight = client.sessionToolCallIds.get(sessionId);

@@ -188,6 +188,27 @@ describe('a tool\'s start time and duration', () => {
     expect(t.client.card.state(sessionId).action?.payload).not.toHaveProperty('durationMs');
   });
 
+  it('two sessions reusing a toolCallId keep their own start times', async () => {
+    const t = build();
+    const a = await startTurn(t);
+    const { sessionId: b } = t.sm.createSession('pi');
+    t.input(b, 'run it too', 'cid-2');
+    await vi.waitFor(() => expect(t.adapter.sendMessage as Fn).toHaveBeenCalledTimes(2));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 5, 0, 0));
+    t.cb('onToolStart')(a, { toolName: 'bash', args: { command: 'a' }, toolCallId: 'call_1' });
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 5, 0, 10));
+    t.cb('onToolStart')(b, { toolName: 'bash', args: { command: 'b' }, toolCallId: 'call_1' });
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 5, 0, 20));
+    t.cb('onToolComplete')(a, { toolName: 'bash', toolCallId: 'call_1', result: '' });
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 5, 0, 25));
+    t.cb('onToolComplete')(b, { toolName: 'bash', toolCallId: 'call_1', result: '' });
+    expect(trace(t.sm, a).find((s) => s.type === 'tool_complete')?.payload.durationMs).toBe(20_000);
+    const bTurn = t.sm.getMeta(b)?.currentTurnStartSeq ?? 0;
+    expect(trace(t.sm, b, bTurn).find((s) => s.type === 'tool_complete')?.payload.durationMs).toBe(15_000);
+    expect(t.client.toolStartedAtByToolCallId.size).toBe(0);
+  });
+
   it('a completion without a matching start carries no timing', async () => {
     const t = build();
     const sessionId = await startTurn(t);
