@@ -159,6 +159,10 @@ final class ChatPerfListVC: UIViewController, UICollectionViewDataSource, UIColl
             guard let self, let id = self.seqToTurnId[seq] else { return 0 }
             return self.sizer.cached(id) ?? 0
         }
+        // The px cap trims the window's far edge. That edge is not far when the
+        // reader sits at it (the top of what is loaded while a reply arrives):
+        // what is on screen, plus a viewport each way, stays (Mac parity).
+        keepOnScreenRowsInTheWindow()
         // Materialise the seq window from DB (idempotent), then snapshot it.
         _ = appState.messageProvider?.openSession(sessionId)
         refreshSpineSnapshot()
@@ -757,19 +761,6 @@ final class ChatPerfListVC: UIViewController, UICollectionViewDataSource, UIColl
     var unseenArrivals = 0
     var navigationLoadInFlight = false
     var navigationLoadTask: Task<Void, Never>?
-    /// Keep existing content visually pinned after the height ABOVE the
-    /// viewport changes by `delta` (older items prepended/trimmed, or the
-    /// top spinner row toggled). We move `contentOffset` by the same amount
-    /// so the anchor bubble stays put — but a bare offset write fights an
-    /// in-flight scroll:
-    ///   • While DRAGGING, the pan recognizer still holds the start offset
-    ///     it captured at touch-down (non-linear in the top rubber-band), so
-    ///     it snaps back. We bounce the recognizer (disable→enable) to
-    ///     cancel the stale gesture and re-base it to the shifted content.
-    ///   • While DECELERATING, momentum animates toward a fixed ABSOLUTE
-    ///     target; re-basing the offset under it makes it lurch ~|delta|px to
-    ///     that stale target. We halt the momentum in place so it re-bases.
-    /// When fully at rest, the plain offset write is already jump-free.
     /// Last laid-out live card height (see sizeForItemAt).
     var lastLiveCardHeight: CGFloat?
     /// True while this controller writes contentOffset to keep content

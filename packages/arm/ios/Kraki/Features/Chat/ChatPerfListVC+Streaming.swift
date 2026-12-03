@@ -209,13 +209,12 @@ extension ChatPerfListVC {
                     collectionView.insertItems(at: ((newCount - iB)..<newCount).map { IndexPath(item: $0, section: 0) })
                 }
             }
-            // Re-pin the viewport against the now-updated content size and reset
-            // any in-flight drag/bounce so it doesn't snap back. No layoutIfNeeded:
+            // Re-pin the viewport against the now-updated content size. No layoutIfNeeded:
             // the shift is precomputed from the sizer, never read post-layout.
             // Normally UIKit already landed on the target above; this only
             // corrects any remaining difference (absolute, never additive).
             let uikitDrift = collectionView.contentOffset.y - offsetBeforeBatch
-            applyFrontShift(frontDelta - uikitDrift, gestureDelta: frontDelta)
+            applyFrontShift(frontDelta - uikitDrift)
             if let newTailReveal { pinToBottom(reason: "edges-new-tail", revealCap: newTailReveal) }
         }
 

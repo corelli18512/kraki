@@ -220,10 +220,15 @@ extension ChatPerfListVC {
         }
     }
 
-    /// The row the reader is looking at: the visible row closest to the middle
-    /// of the unobstructed viewport whose height is NOT about to change. Using
-    /// "first visible row" as the anchor made every correction of that (often
-    /// partially visible, still estimated) row shift everything being read.
+    /// The row the reader is looking at, and its top. The row lying across the
+    /// middle of the unobstructed viewport is that row even when its own height
+    /// is about to change: a bubble's text is laid out from its top, so holding
+    /// the top holds the text being read (a long reply that was still an
+    /// estimate otherwise slid by the whole correction when a measured row
+    /// below it was held instead). When no row lies across the middle (a short
+    /// conversation), the closest row whose height is NOT about to change.
+    /// Using "first visible row" as the anchor made every correction of that
+    /// (often partially visible, still estimated) row shift everything being read.
     func readingAnchor(excluding changing: Set<String> = []) -> (IndexPath, CGFloat)? {
         // Landed on the first new message: it is what the reader is reading,
         // so height corrections above it must not move it.
@@ -241,6 +246,7 @@ extension ChatPerfListVC {
             guard indexPath.item < items.count,
                   let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame,
                   frame.maxY > top + 1, frame.minY < bottom - 1 else { continue }
+            if frame.minY <= middle, frame.maxY > middle { return (indexPath, frame.minY) }
             let id = items[indexPath.item]
             let distance = abs(frame.midY - middle)
             let stable = !changing.contains(id)
@@ -559,6 +565,10 @@ extension ChatPerfListVC {
         // also change without changing ids; refresh the footer/jump state so
         // an initially unknown head does not leave a permanent newer spinner.
         let newIds = ids
+        // A window over its pixel budget drops its oldest row with every row
+        // it gains at the tail. Take those rows out first; what is left is an
+        // ordinary tail change.
+        removeRowsTrimmedAtTheFront(toward: newIds)
         let showOlderSpinner = hasLoadedWindow && !atOldest
         // Network catch-up lands silently; the bottom spinner is only for
         // newer rows paged back in from this device's own history.
@@ -577,7 +587,6 @@ extension ChatPerfListVC {
             // Full reload only when the spine item set or edge spinners moved.
             let wasAtBottom = shouldFollowLiveTail
             let isFirstMaterialization = items.isEmpty && !newIds.isEmpty
-            let oldItemsForArrivals = items
             let anchor = wasAtBottom ? nil : readingAnchor()
             let anchorID = anchor.flatMap { $0.0.item < items.count ? items[$0.0.item] : nil }
             let oldItems = items
@@ -605,7 +614,7 @@ extension ChatPerfListVC {
                 // New identities (landed answer, echoed send) must never be
                 // composited with an estimated height.
                 exactVisibleRows()
-                if !wasAtBottom { noteArrivalsWhileAway(old: oldItemsForArrivals, new: items) }
+                if !wasAtBottom { noteArrivalsWhileAway(old: oldItems, new: items) }
             }
             // If the controller was created while its DB window was still
             // empty, this observation is its real first frame. Settle that tail
@@ -627,6 +636,98 @@ extension ChatPerfListVC {
         updateJumpButtonVisibility()
         updateOverlay()
         logEntryState("syncAfter")
+    }
+
+    private struct WeakChatList { weak var list: ChatPerfListVC? }
+
+    /// Chat lists alive in this process, oldest first. The store has a single
+    /// `retainedSeqRange` hook for every Session, and more than one list can
+    /// be alive on it (a fork pushed over its source). A hook that answered
+    /// only for the list created last left the source unprotected as soon as
+    /// the fork's list existed: messages arriving in the source trimmed the
+    /// rows its reader was on.
+    private static var liveLists: [WeakChatList] = []
+
+    /// Installs the store's hook: each Session is answered by its own newest
+    /// living list on this store, and by nobody once it has none.
+    func keepOnScreenRowsInTheWindow() {
+        Self.liveLists.removeAll { $0.list == nil }
+        Self.liveLists.append(WeakChatList(list: self))
+        let store = appState.messageStore
+        store.retainedSeqRange = { [weak store] sessionId in
+            guard let store else { return nil }
+            let owner = ChatPerfListVC.liveLists.last {
+                $0.list?.sessionId == sessionId && $0.list?.appState.messageStore === store
+            }
+            return owner?.list?.retainedSeqRange()
+        }
+    }
+
+    /// The rows on screen plus one viewport each way, as seqs: the message
+    /// window must not trim them (Mac `retainedSeqRange(around:)`).
+    func retainedSeqRange() -> ClosedRange<Int>? {
+        guard isViewLoaded, collectionView != nil, collectionView.bounds.height > 0, !items.isEmpty else { return nil }
+        let viewport = CGRect(origin: collectionView.contentOffset, size: collectionView.bounds.size)
+        let expanded = viewport.insetBy(dx: 0, dy: -viewport.height)
+        let seqs = (collectionView.collectionViewLayout.layoutAttributesForElements(in: expanded) ?? [])
+            .filter { $0.representedElementCategory == .cell && $0.indexPath.item < items.count }
+            .compactMap { message(items[$0.indexPath.item])?.seq }
+            .filter { $0 > 0 }
+        guard let low = seqs.min(), let high = seqs.max() else { return nil }
+        return low...high
+    }
+
+    /// The window dropped rows at its oldest edge (the pixel budget, as a live
+    /// message extended the tail). Remove exactly those rows, show the
+    /// "earlier messages" spinner they now sit behind, and keep everything on
+    /// screen where it is. The first row otherwise differs from the new
+    /// snapshot's, the tail change could not be applied in place, and every
+    /// arriving message reloaded the whole list: no entrance, a glide by the
+    /// wrong distance.
+    @discardableResult
+    func removeRowsTrimmedAtTheFront(toward new: [String]) -> Bool {
+        guard didInitialScroll, collectionView.window != nil,
+              let firstKept = new.first,
+              let dropped = items.firstIndex(of: firstKept), dropped > 0 else { return false }
+        // Only a trim: none of the leading rows moved further down.
+        let kept = Set(new)
+        guard !items[..<dropped].contains(where: kept.contains) else { return false }
+        let showOlderSpinner = vm.windowTopSeq > 0 && !atOldest
+        UIView.performWithoutAnimation {
+            collectionView.layoutIfNeeded()
+            // As laid out (exact or still estimated): what the rows below move up by.
+            var frontDelta: CGFloat = 0
+            for index in 0..<dropped {
+                frontDelta -= collectionView.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame.height ?? 0
+            }
+            if showOlderSpinner != loadingOlder {
+                frontDelta += showOlderSpinner ? spinnerRowHeight : -spinnerRowHeight
+            }
+            let offsetBefore = collectionView.contentOffset.y
+            let chatLayout = collectionView.collectionViewLayout as? ChatFlowLayout
+            chatLayout?.pendingUpdateOffsetY = offsetBefore + frontDelta
+            collectionView.performBatchUpdates {
+                // Swapped inside the batch, like `applyEdges`: the layout pass
+                // before the update still sees the old rows.
+                self.items.removeFirst(dropped)
+                self.loadingOlder = showOlderSpinner
+                collectionView.deleteItems(at: (0..<dropped).map { IndexPath(item: $0, section: 0) })
+            }
+            chatLayout?.pendingUpdateOffsetY = nil
+            let drift = collectionView.contentOffset.y - offsetBefore
+            applyFrontShift(frontDelta - drift)
+            // The scroll view's contentSize still counts the removed rows until
+            // its next layout pass, and what follows asks how far the reader is
+            // from the tail (follow the arrival or not, the ↓ control). The
+            // offset is final, so this pass lays out the final viewport.
+            collectionView.setNeedsLayout()
+            collectionView.layoutIfNeeded()
+        }
+        chatPerfLog.log("[apply] front-trim rows=\(dropped) spinner=\(loadingOlder ? 1 : 0) "
+            + "off=\(String(format: "%.1f", collectionView.contentOffset.y)) "
+            + "content=\(String(format: "%.1f", collectionView.contentSize.height)) "
+            + "distBottom=\(String(format: "%.1f", distanceToBottom()))")
+        return true
     }
 
     func handlePendingAction(clientId: String, action: TKBubbleCell.PendingAction) {
