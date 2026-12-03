@@ -71,7 +71,7 @@ Platforms: **M** Kraki for Mac · **W** Kraki for Windows · **I** iPhone ·
 | D7 | Answer the agent's question | Choices as capsules; tap one or type; the answer stays in the question bubble | M W I B |
 | D8 | Switch mode Safe / Auto / Delegate | Header pill; the agent follows it | M W I B |
 | D9 | Switch model / thinking | Next turn uses it; the model shows by the same name everywhere | M W I B |
-| D10 | Show a turn's steps | Tool steps; each permission once with its outcome; subagent drill-in | M W I B |
+| D10 | Show a turn's steps | Tool steps, each with how long it took (the running one counts; its details say when it started); each permission once with its outcome; subagent drill-in | M W I B |
 | D11 | Attach / paste / drop an image | Thumbnail; the agent sees it; opens large | M W I B |
 | D12 | Agent shows a report (HTML) | Card opens a panel; open in the browser | M W I B |
 | D13 | Tables in replies | 8-row preview; full table with search, sort, copy | M W I B |
@@ -81,6 +81,7 @@ Platforms: **M** Kraki for Mac · **W** Kraki for Windows · **I** iPhone ·
 | D17 | Session Info | ID (copy), title, model, thinking, usage, fork, delete | M W I B |
 | D18 | Agent compacts its context | Indicator while compacting | M W I B |
 | D19 | Computer goes offline / comes back | The session shows it; catches up after | M W I B |
+| D23 | A tool runs for a long time (or hangs) | After 10 minutes a timer (12:06, 6:20:13) replaces the spinner and keeps counting — the real age, also on a device that opened the chat later. Quick tools keep the spinner. Computer offline: the timer stops at when it was last seen, with the offline mark | M W I B |
 
 ## E. Voice
 

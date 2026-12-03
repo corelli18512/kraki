@@ -35,7 +35,7 @@ export function startedAtMs(startedAt: unknown): number | undefined {
  */
 export type TimerFreeze = number | null | undefined;
 
-export function timerFreeze(state: Pick<AppState, 'presenceKnown' | 'devices' | 'pendingGreetingIds' | 'thisPCStartingId' | 'sessions'>, sessionId: string | undefined): TimerFreeze {
+export function timerFreeze(state: Pick<AppState, 'presenceKnown' | 'devices' | 'pendingGreetingIds' | 'thisPCStartingId' | 'linkedDeviceIds' | 'sessions'>, sessionId: string | undefined): TimerFreeze {
   const deviceId = sessionId ? state.sessions.get(sessionId)?.deviceId : undefined;
   if (!deviceId || devicePresence(state, deviceId) !== 'offline') return undefined;
   return startedAtMs(state.devices.get(deviceId)?.lastSeen) ?? null;
@@ -51,7 +51,9 @@ export function toolElapsedMs(start: number | undefined, nowMs: number, freeze: 
   if (start === undefined || freeze === null) return undefined;
   // Last seen before this tool started: we cannot say how long it ran.
   if (freeze !== undefined && freeze < start) return undefined;
-  const end = freeze === undefined ? nowMs : Math.min(freeze, nowMs);
+  // Stopped: it ran until it was last seen. (Not `min(freeze, now)`: a frozen
+  // timer stops ticking, so `now` may be the previous tick, up to 1 s early.)
+  const end = freeze === undefined ? nowMs : freeze;
   return Math.max(0, end - start);
 }
 

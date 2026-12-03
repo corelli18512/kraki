@@ -57,13 +57,16 @@ describe('tool elapsed time', () => {
 
   it('stops at when the computer was last seen; unknown or before the start → none', () => {
     expect(toolElapsedMs(0, 10 * H, 2 * H)).toBe(2 * H);
+    // A stopped timer uses when it was last seen, not a stale "now" (the
+    // previous tick, which can be earlier than that).
+    expect(toolElapsedMs(0, 2 * H - 900, 2 * H)).toBe(2 * H);
     expect(toolElapsedMs(0, 10 * H, null)).toBeUndefined();
     expect(toolElapsedMs(5 * H, 10 * H, 2 * H)).toBeUndefined();
   });
 });
 
 describe('timerFreeze from presence', () => {
-  const base = { pendingGreetingIds: new Set<string>(), thisPCStartingId: null, sessions: new Map([['s', { id: 's', deviceId: 'mac' }]]) };
+  const base = { pendingGreetingIds: new Set<string>(), linkedDeviceIds: new Set<string>(), thisPCStartingId: null, sessions: new Map([['s', { id: 's', deviceId: 'mac' }]]) };
   const dev = (online: boolean, lastSeen?: string) => new Map([['mac', { id: 'mac', name: 'Mac', role: 'tentacle', online, lastSeen }]]);
   it('keeps ticking while online or while presence is not known yet', () => {
     expect(timerFreeze({ ...base, presenceKnown: true, devices: dev(true) } as never, 's')).toBeUndefined();
