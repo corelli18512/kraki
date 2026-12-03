@@ -220,10 +220,15 @@ extension ChatPerfListVC {
         }
     }
 
-    /// The row the reader is looking at: the visible row closest to the middle
-    /// of the unobstructed viewport whose height is NOT about to change. Using
-    /// "first visible row" as the anchor made every correction of that (often
-    /// partially visible, still estimated) row shift everything being read.
+    /// The row the reader is looking at, and its top. The row lying across the
+    /// middle of the unobstructed viewport is that row even when its own height
+    /// is about to change: a bubble's text is laid out from its top, so holding
+    /// the top holds the text being read (a long reply that was still an
+    /// estimate otherwise slid by the whole correction when a measured row
+    /// below it was held instead). When no row lies across the middle (a short
+    /// conversation), the closest row whose height is NOT about to change.
+    /// Using "first visible row" as the anchor made every correction of that
+    /// (often partially visible, still estimated) row shift everything being read.
     func readingAnchor(excluding changing: Set<String> = []) -> (IndexPath, CGFloat)? {
         // Landed on the first new message: it is what the reader is reading,
         // so height corrections above it must not move it.
@@ -241,6 +246,7 @@ extension ChatPerfListVC {
             guard indexPath.item < items.count,
                   let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame,
                   frame.maxY > top + 1, frame.minY < bottom - 1 else { continue }
+            if frame.minY <= middle, frame.maxY > middle { return (indexPath, frame.minY) }
             let id = items[indexPath.item]
             let distance = abs(frame.midY - middle)
             let stable = !changing.contains(id)

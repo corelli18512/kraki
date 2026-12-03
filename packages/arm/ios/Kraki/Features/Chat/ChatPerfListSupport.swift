@@ -206,7 +206,10 @@ final class RealCellSizer {
         if t.type == "turn_status" || t.type == "interrupted_turn" {
             height += 44
         }
-        let result = min(max(ceil(height), 1), 1_600)
+        // No upper bound: a long reply shown at a capped height is drawn cut
+        // off, and the exact height then replaces what the reader is looking
+        // at with text thousands of points further down the same bubble.
+        let result = max(ceil(height), 1)
         estimateCache[t.id] = result
         return result
     }
