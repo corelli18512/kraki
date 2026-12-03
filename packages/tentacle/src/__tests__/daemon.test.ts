@@ -576,6 +576,19 @@ describe('startDaemon()', () => {
     expect(mockUnlinkSync).not.toHaveBeenCalledWith(expect.stringContaining('daemon-start.lock'));
   });
 
+  it('keeps the start lock of a live `kraki start` still waiting for a slow worker past the ready hard limit (QA f3 #6 review)', async () => {
+    mockWriteFileSync.mockImplementation((path: string, _data: unknown, opts?: { flag?: string }) => {
+      if (String(path).endsWith('daemon-start.lock') && opts?.flag === 'wx') throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+    });
+    mockReadFileSync.mockReturnValue(`${process.ppid}\n`); // a live process
+    // The holder has waited the whole 120 s ready limit plus its 1 s polls and cleanup.
+    mockStatSync.mockReturnValue({ mtimeMs: Date.now() - 125_000 });
+
+    await expect(startDaemon(fakeConfig)).rejects.toThrow(`Another \`kraki start\` (PID ${process.ppid})`);
+    expect(mockSpawn).not.toHaveBeenCalled();
+    expect(mockUnlinkSync).not.toHaveBeenCalledWith(expect.stringContaining('daemon-start.lock'));
+  });
+
   it('K-123: takes over a start lock left by a `kraki start` that died, and releases it afterwards', async () => {
     let lockHeld = true;
     mockWriteFileSync.mockImplementation((path: string, _data: unknown, opts?: { flag?: string }) => {

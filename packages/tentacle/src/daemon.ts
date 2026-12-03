@@ -791,8 +791,13 @@ function escapeXml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** A start lock older than this belongs to a `kraki start` that died. */
-const START_LOCK_STALE_MS = 2 * 60_000;
+/** A start lock of a live PID older than this belongs to a `kraki start` that
+ *  hung (or a reused PID; a dead holder is taken over at once). A live start
+ *  holds it for stopDaemon (seconds), the supervisor's wait for daemon.lock
+ *  (daemon-lock.ts, 10 s, inside the first ready deadline) and the ready wait
+ *  (up to DAEMON_READY_HARD_TIMEOUT_MS), so it must be clearly longer than
+ *  that: equal ages let a second `kraki start` steal a live start's lock. */
+const START_LOCK_STALE_MS = DAEMON_READY_HARD_TIMEOUT_MS + 3 * 60_000;
 
 /**
  * One start at a time per Kraki home. startDaemon stops whatever runs and then
