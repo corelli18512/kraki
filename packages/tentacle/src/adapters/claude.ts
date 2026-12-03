@@ -29,7 +29,7 @@ import { fitToMaxDimension } from '../image-resize.js';
 import { handleSDKMessage } from './claude-messages.js';
 import { makeCanUseToolHandler, emitQuestionCard, broadcastPendingResolutions, releasePendingForMode } from './claude-permissions.js';
 import { resetSubagentPhase } from './claude-subagents.js';
-import { loadClaudeSettingsEnv, claudeConfigSource, secureStorageEnv, isClaudeLoggedOut, resolveClaudeAlias, claudeConfiguredModel } from './claude-env.js';
+import { loadClaudeSettingsEnv, claudeConfigSource, secureStorageEnv, isClaudeLoggedOut, resolveClaudeAlias, claudeConfiguredModel, readClaudeUserSettings, type ClaudeModelSettings } from './claude-env.js';
 import { getErrorMessage } from './claude-errors.js';
 import { claudeResumeTarget } from './claude-resume.js';
 import { logger, type SDKSystemMessage, type SDKUserMessage, type Options, type PermissionMode, type Query, type PendingPermission, type PendingQuestion, type SessionEntry, createInputChannel } from './claude-session.js';
@@ -80,8 +80,6 @@ export class ClaudeAdapter extends AgentAdapter {
   private cachedModels: ModelDetail[] = [];
   /** Map resolved display name → SDK alias for env-overridden models */
   private modelAliasMap = new Map<string, string>();
-  /** The user's own configured main model (ANTHROPIC_MODEL / settings `model`), from the last probe. */
-  private configuredModel: string | undefined;
   /** Track in-flight tool_use IDs per session for correlating tool_complete */
   pendingToolCalls = new Map<string, Map<string, { toolName: string; args: Record<string, unknown>; parentToolCallId?: string }>>();
   /** Map Kraki session ID → SDK session UUID (resume/fork). */
@@ -180,6 +178,25 @@ export class ClaudeAdapter extends AgentAdapter {
   private sdkModel(model: string): string | undefined {
     const alias = this.modelAliasMap.get(model) ?? model;
     return alias === 'default' ? undefined : alias;
+  }
+
+  /** The model the user's own Claude Code runs without `--model`, from the
+   *  settings cascade resolved by the SDK's own engine: managed policy
+   *  (managed-settings.json, MDM, cached server settings), then local,
+   *  project and user settings. With `cwd`, that folder's project/local
+   *  files count; without it, user + managed only. Not covered: an admin
+   *  `policyHelper` (the SDK resolver does not run it). Undefined = the
+   *  account default. */
+  private async userConfiguredModel(cwd?: string): Promise<string | undefined> {
+    let settings: ClaudeModelSettings;
+    try {
+      const { resolveSettings } = await import('@anthropic-ai/claude-agent-sdk');
+      settings = (await resolveSettings(cwd ? { cwd } : { settingSources: ['user'] })).effective as ClaudeModelSettings;
+    } catch (err) {
+      logger.debug({ err: (err as Error).message }, 'Claude settings cascade unavailable; reading user settings.json only');
+      settings = readClaudeUserSettings(claudeConfigSource().dir);
+    }
+    return claudeConfiguredModel(settings, this.claudeEnv());
   }
 
   persistMeta(sessionId: string, meta: { cwd?: string; sdkSessionId?: string; model?: string; reasoningEffort?: string; forkFrom?: string }): void {
@@ -327,8 +344,7 @@ export class ClaudeAdapter extends AgentAdapter {
         // The first entry is what this user's Claude Code runs without
         // `--model` (the apps preselect it). It shows the user's configured
         // model and Kraki passes no model for it (see sdkModel).
-        const configured = claudeConfiguredModel(env, claudeConfigSource().dir);
-        this.configuredModel = configured;
+        const configured = await this.userConfiguredModel();
         const defaultEntry = models.find((m) => m.value === 'default')
           ?? (configured ? { value: 'default', displayName: 'Default', description: '' } as (typeof models)[number] : undefined);
         const ordered = [...(defaultEntry ? [defaultEntry] : []), ...models.filter((m) => m.value !== 'default')];
@@ -930,7 +946,11 @@ export class ClaudeAdapter extends AgentAdapter {
       return;
     }
     if (entry.query) {
-      await entry.query.setModel(this.sdkModel(model));
+      // Back to the default entry: Claude Code's set_model reads a missing
+      // model as `default` (the account's recommended model) and ignores
+      // ANTHROPIC_MODEL / settings `model`, so name the user's configured
+      // model. With nothing configured the account default is what they run.
+      await entry.query.setModel(this.sdkModel(model) ?? await this.userConfiguredModel(this.loadMeta(sessionId)?.cwd));
       if (reasoningEffort) {
         // The settings layer accepts low..xhigh; `max` is start-time only.
         if (reasoningEffort === 'max') {
@@ -984,7 +1004,7 @@ export class ClaudeAdapter extends AgentAdapter {
 
   private async runTitleQuery(sessionId: string, context: TitleContext, model?: string): Promise<string | null> {
     const supportsEffort = model ? this.cachedModels.find((m) => m.id === model)?.supportsReasoningEffort : false;
-    const titleModel = model ? (this.sdkModel(model) ?? this.configuredModel) : undefined;
+    const titleModel = model ? (this.sdkModel(model) ?? await this.userConfiguredModel(this.loadMeta(sessionId)?.cwd)) : undefined;
     // A hung side-call must not pin the session's "title in flight" state.
     const abortController = new AbortController();
     const timer = setTimeout(() => abortController.abort(), 60_000);

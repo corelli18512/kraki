@@ -13,8 +13,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeAdapter } from '../adapters/claude.js';
 
-const sdk = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: sdk.query }));
+/** Settings resolve through the SDK's real cascade engine (fixture HOME and
+ *  project folders); `managed` feeds its policy tier (server-managed source).
+ *  The engine memoizes the home directory per process, so each call is
+ *  pointed at this test's HOME through CLAUDE_CONFIG_DIR, which it re-reads. */
+const sdk = vi.hoisted(() => ({ query: vi.fn(), managed: undefined as Record<string, unknown> | undefined }));
+vi.mock('@anthropic-ai/claude-agent-sdk', async (importActual) => {
+  const actual = await importActual<typeof import('@anthropic-ai/claude-agent-sdk')>();
+  return {
+    query: sdk.query,
+    resolveSettings: async (opts: Parameters<typeof actual.resolveSettings>[0]) => {
+      const explicit = process.env.CLAUDE_CONFIG_DIR;
+      process.env.CLAUDE_CONFIG_DIR = explicit ?? `${process.env.HOME}/.claude`;
+      try {
+        return await actual.resolveSettings({ ...opts, ...(sdk.managed && { serverManagedSettings: sdk.managed }) });
+      } finally {
+        if (explicit === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      }
+    },
+  };
+});
 
 /** What Claude Code 2.1.334 reports from supportedModels() (QA f1). */
 const CLAUDE_CATALOG = [
@@ -31,6 +49,12 @@ let setModel: ReturnType<typeof vi.fn>;
 function userSettings(settings: Record<string, unknown>): void {
   mkdirSync(join(root, '.claude'), { recursive: true });
   writeFileSync(join(root, '.claude/settings.json'), JSON.stringify(settings));
+}
+function projectSettings(name: string, settings: Record<string, unknown>, file = 'settings.json'): string {
+  const project = join(root, 'work', name);
+  mkdirSync(join(project, '.claude'), { recursive: true });
+  writeFileSync(join(project, '.claude', file), JSON.stringify(settings));
+  return project;
 }
 function lastOptions(): Record<string, unknown> {
   return sdk.query.mock.calls.at(-1)![0].options;
@@ -49,6 +73,7 @@ beforeEach(() => {
     saved[key] = process.env[key]; process.env[key] = value; mkdirSync(value, { recursive: true });
   }
   claude = new ClaudeAdapter();
+  sdk.managed = undefined;
   setModel = vi.fn(async () => {});
   sdk.query.mockReset().mockImplementation(() => ({
     supportedModels: async () => CLAUDE_CATALOG,
@@ -86,11 +111,20 @@ describe('Claude model choice relays the user\'s own Claude Code configuration (
     expect(lastOptions().model).toBe('sonnet');
   });
 
-  it('process ANTHROPIC_MODEL wins over the settings file, like in the terminal', async () => {
+  it('settings env ANTHROPIC_MODEL wins over the shell\'s, then the shell\'s over settings `model`, like Claude Code', async () => {
+    // Claude Code applies settings `env` over the process env (checked with the
+    // bundled 2.1.156: shell ANTHROPIC_MODEL=shell-model, settings env
+    // settings-env-model -> init reports settings-env-model).
     process.env.ANTHROPIC_MODEL = 'shell-model';
     userSettings({ model: 'settings-model', env: { ANTHROPIC_MODEL: 'settings-env-model' } });
     await claude.start();
-    expect((await claude.listModels())[0]).toBe('shell-model');
+    expect((await claude.listModels())[0]).toBe('settings-env-model');
+
+    userSettings({ model: 'settings-model' });
+    const second = new ClaudeAdapter();
+    await second.start();
+    expect((await second.listModels())[0]).toBe('shell-model');
+    await second.stop();
   });
 
   it('user settings `model` (an alias) is shown resolved through ANTHROPIC_DEFAULT_*_MODEL, and still passes no model', async () => {
@@ -125,13 +159,53 @@ describe('Claude model choice relays the user\'s own Claude Code configuration (
     expect(lastOptions()).not.toHaveProperty('model');
   });
 
-  it('switching back to the default mid-session clears Kraki\'s model instead of selecting `default`', async () => {
+  // Claude Code's set_model turns a missing model into `default` = the
+  // account's recommended model (2.1.156: `model ?? "default"`), so a switch
+  // back mid-session must name the configured model.
+  it('switching back to the default mid-session selects the user\'s configured model', async () => {
     userSettings({ env: { ANTHROPIC_MODEL: 'gpt-oss:20b' } });
     await claude.start();
     await startSession('sonnet');
     expect(lastOptions().model).toBe('sonnet');
     await claude.setSessionModel('s', 'gpt-oss:20b');
+    expect(setModel).toHaveBeenLastCalledWith('gpt-oss:20b');
+  });
+
+  it('switching back to the default mid-session with nothing configured keeps Claude Code\'s account default', async () => {
+    await claude.start();
+    const first = (await claude.listModels())[0];
+    expect(first).toBe('default');
+    await startSession('sonnet');
+    await claude.setSessionModel('s', first);
     expect(setModel).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('switching back to the default mid-session honours the session folder\'s project and local settings', async () => {
+    userSettings({ model: 'user-model' });
+    const project = projectSettings('app', { model: 'project-model' });
+    await claude.start();
+    const first = (await claude.listModels())[0];
+    expect(first).toBe('user-model'); // the catalog has no folder: user settings
+    await startSession('sonnet', project);
+    await claude.setSessionModel('s', first);
+    expect(setModel).toHaveBeenLastCalledWith('project-model');
+
+    // settings.local.json env (ANTHROPIC_MODEL) beats the project's `model`.
+    projectSettings('app', { env: { ANTHROPIC_MODEL: 'local-env-model' } }, 'settings.local.json');
+    await claude.setSessionModel('s', 'sonnet');
+    await claude.setSessionModel('s', first);
+    expect(setModel).toHaveBeenLastCalledWith('local-env-model');
+  });
+
+  it('managed (company policy) settings win over the user\'s, in the catalog and mid-session', async () => {
+    userSettings({ model: 'user-model', env: { ANTHROPIC_MODEL: 'user-env-model' } });
+    sdk.managed = { model: 'policy-model', env: { ANTHROPIC_MODEL: 'policy-env-model' } };
+    await claude.start();
+    const details = await claude.listModelDetails();
+    expect(details[0]).toMatchObject({ id: 'policy-env-model', name: 'Default (policy-env-model)' });
+    await startSession('sonnet', projectSettings('app', { model: 'project-model' }));
+    await claude.setSessionModel('s', details[0].id);
+    expect(setModel).toHaveBeenLastCalledWith('policy-env-model');
   });
 
   it('a session resumed on the default entry also starts with no model', async () => {

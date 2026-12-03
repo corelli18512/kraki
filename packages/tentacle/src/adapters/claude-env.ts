@@ -98,20 +98,31 @@ export function resolveClaudeAlias(model: string, env: Record<string, string | u
   return (key && env[key]) || model;
 }
 
+/** The `env` and `model` keys of Claude Code settings (merged or one file). */
+export interface ClaudeModelSettings { env?: Record<string, unknown>; model?: unknown }
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
 /** The main model the user's own Claude Code starts with when nobody passes
- *  `--model`: ANTHROPIC_MODEL (process env or settings.json `env`), else the
- *  user settings.json `model`. Undefined = Claude Code's account default.
- *  Project settings are per folder; Claude Code applies them itself because
- *  Kraki passes no model for this choice. */
-export function claudeConfiguredModel(env: Record<string, string | undefined>, configDir: string): string | undefined {
-  const fromEnv = env.ANTHROPIC_MODEL?.trim();
-  if (fromEnv) return fromEnv;
+ *  `--model` (Claude Code 2.1.156): settings `env` is applied over the process
+ *  env, so the settings' ANTHROPIC_MODEL wins, then the process ANTHROPIC_MODEL,
+ *  then the merged settings `model`. `settings` is Claude Code's merged cascade
+ *  (managed policy > local > project > user). Undefined = the account default. */
+export function claudeConfiguredModel(settings: ClaudeModelSettings, env: Record<string, string | undefined>): string | undefined {
+  return nonEmpty(settings.env?.ANTHROPIC_MODEL) ?? nonEmpty(env.ANTHROPIC_MODEL) ?? nonEmpty(settings.model);
+}
+
+/** The user settings.json alone: the fallback when the SDK cannot resolve the
+ *  full settings cascade. */
+export function readClaudeUserSettings(configDir: string): ClaudeModelSettings {
   const settingsPath = join(configDir, 'settings.json');
-  if (!existsSync(settingsPath)) return undefined;
+  if (!existsSync(settingsPath)) return {};
   try {
-    const model = (JSON.parse(readFileSync(settingsPath, 'utf8')) as { model?: unknown }).model;
-    return typeof model === 'string' && model.trim() ? model.trim() : undefined;
+    const parsed = JSON.parse(readFileSync(settingsPath, 'utf8')) as unknown;
+    return parsed && typeof parsed === 'object' ? parsed as ClaudeModelSettings : {};
   } catch {
-    return undefined; // loadClaudeSettingsEnv already warns about a malformed file
+    return {}; // loadClaudeSettingsEnv already warns about a malformed file
   }
 }
