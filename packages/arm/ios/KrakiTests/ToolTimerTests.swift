@@ -66,11 +66,11 @@ final class ToolTimerTests: XCTestCase {
         XCTAssertEqual(ToolTimer.elapsed(start: now.addingTimeInterval(5), now: now, freeze: .live), 0)
     }
 
-    func testOfflineStopsAtLastSeen() {
+    func testOfflineStopsAtLastSeen() throws {
         let card = MessageStore.SessionCard(text: "", action: ChatMessage(
             type: "tool_start", seq: 0, sessionId: "s", deviceId: nil, timestamp: nil, payload: running(90 * 60)))
         let frozen = card.withTimer(.at(now.addingTimeInterval(-60 * 60)))
-        let payload = frozen.action!.payload
+        let payload = try XCTUnwrap(frozen.action).payload
         XCTAssertEqual(ToolTimer.mark(payload, now: now),
                        .timer(clock: "30:00", offline: true, label: "Computer offline · ran for 30m 0s"))
         XCTAssertFalse(ToolTimer.ticks(payload))
@@ -79,11 +79,13 @@ final class ToolTimerTests: XCTestCase {
                        .timer(clock: "30:00", offline: true, label: "Computer offline · ran for 30m 0s"))
     }
 
-    func testOfflineSinceUnknownOrBeforeTheStartShowsNoTimer() {
+    func testOfflineSinceUnknownOrBeforeTheStartShowsNoTimer() throws {
         let action = ChatMessage(type: "tool_start", seq: 0, sessionId: "s", deviceId: nil, timestamp: nil, payload: running(90 * 60))
         let card = MessageStore.SessionCard(text: "", action: action)
-        XCTAssertEqual(ToolTimer.mark(card.withTimer(.unknown).action!.payload, now: now), .spinner)
-        XCTAssertEqual(ToolTimer.mark(card.withTimer(.at(now.addingTimeInterval(-2 * 3600))).action!.payload, now: now), .spinner)
+        let unknown = try XCTUnwrap(card.withTimer(.unknown).action)
+        XCTAssertEqual(ToolTimer.mark(unknown.payload, now: now), .spinner)
+        let beforeStart = try XCTUnwrap(card.withTimer(.at(now.addingTimeInterval(-2 * 3600))).action)
+        XCTAssertEqual(ToolTimer.mark(beforeStart.payload, now: now), .spinner)
         // Online: the card is passed through untouched.
         XCTAssertEqual(card.withTimer(.live), card)
     }
@@ -245,7 +247,7 @@ final class ToolTimerTests: XCTestCase {
 
     /// The pill must fit the spinner's row: the card is measured before the
     /// timer appears and is not re-measured when it does.
-    func testTimerDoesNotChangeTheCardHeight() {
+    func testTimerDoesNotChangeTheCardHeight() throws {
         func action(_ seconds: TimeInterval) -> ChatMessage {
             ChatMessage(type: "tool_start", seq: 0, sessionId: "s", deviceId: nil, timestamp: nil,
                         payload: running(seconds).mapValues { $0 }.merging(["startedAt": AnyCodable(iso(Date().addingTimeInterval(-seconds)))]) { $1 })
@@ -254,7 +256,8 @@ final class ToolTimerTests: XCTestCase {
         XCTAssertGreaterThan(spinner, 0)
         XCTAssertEqual(measure(action(11 * 60)), spinner, accuracy: 0.5)
         XCTAssertEqual(measure(action(7 * 3600)), spinner, accuracy: 0.5)
-        let frozen = MessageStore.SessionCard(text: "", action: action(7 * 3600)).withTimer(.at(Date().addingTimeInterval(-3600))).action!
+        let frozen = try XCTUnwrap(MessageStore.SessionCard(text: "", action: action(7 * 3600))
+            .withTimer(.at(Date().addingTimeInterval(-3600))).action)
         XCTAssertEqual(measure(frozen), spinner, accuracy: 0.5)
     }
 
