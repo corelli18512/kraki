@@ -94,6 +94,13 @@ vi.mock('../config.js', () => ({
   loadDaemonSupervisorPid: (...args: unknown[]) => mockLoadDaemonSupervisorPid(...args),
   clearDaemonSupervisorPid: (...args: unknown[]) => mockClearDaemonSupervisorPid(...args),
   getDaemonPidPath: vi.fn(() => '/tmp/fake-home/.kraki/daemon.pid'),
+  getDaemonLockPath: vi.fn(() => '/tmp/fake-home/.kraki/daemon.lock'),
+}));
+
+const mockRemoveAbandonedDaemonLock = vi.fn();
+vi.mock('../daemon-lock.js', () => ({
+  acquireDaemonLock: vi.fn(),
+  removeAbandonedDaemonLock: (...args: unknown[]) => mockRemoveAbandonedDaemonLock(...args),
 }));
 
 import {
@@ -106,6 +113,7 @@ import {
   prepareDaemonWorkerBootstrap,
   stopDaemon,
   inspectDaemonProcess,
+  identifyDaemonLockHolder,
   resolveDaemonLaunch,
   DaemonStartupError,
   getDaemonBootstrapLogPath,
@@ -213,6 +221,34 @@ describe('inspectDaemonProcess()', () => {
     mockExecFileSync.mockReturnValue('/path/to/kraki update');
     expect(inspectDaemonProcess(12345)).toBe('other');
     killSpy.mockRestore();
+  });
+});
+
+describe('identifyDaemonLockHolder() (QA 2026-12 p2 review)', () => {
+  const unknown = () => 'unknown' as const;
+
+  it('Windows: a PID this user may not signal, now another program, is not a daemon', () => {
+    const run = vi.fn(() => '"svchost.exe","4321","Services","0","12,345 K"\r\n');
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, run)).toBe('other');
+    expect(run).toHaveBeenCalledWith('tasklist', ['/FI', 'PID eq 4321', '/FO', 'CSV', '/NH']);
+  });
+
+  it('Windows: still unknown when that process is a kraki.exe or tasklist has no answer', () => {
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, () => '"kraki.exe","4321","Console","1","80,000 K"')).toBe('unknown');
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, () => 'INFO: No tasks are running which match the specified criteria.')).toBe('unknown');
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, () => { throw new Error('tasklist failed'); })).toBe('unknown');
+  });
+
+  it('elsewhere: reads the command line of another user\'s process', () => {
+    expect(identifyDaemonLockHolder(4321, 'linux', unknown, () => '/usr/sbin/cupsd -l\n')).toBe('other');
+    expect(identifyDaemonLockHolder(4321, 'linux', unknown, () => '/usr/local/bin/kraki __daemon-worker\n')).toBe('daemon');
+  });
+
+  it('answers what inspectDaemonProcess knows without asking again', () => {
+    const run = vi.fn(() => '');
+    expect(identifyDaemonLockHolder(4321, 'win32', () => 'daemon', run)).toBe('daemon');
+    expect(identifyDaemonLockHolder(4321, 'win32', () => 'gone', run)).toBe('gone');
+    expect(run).not.toHaveBeenCalled();
   });
 });
 
@@ -850,6 +886,24 @@ describe('stopDaemon()', () => {
     expect(signals[0]).toEqual([500, 'SIGTERM']);
     expect(mockClearDaemonSupervisorPid).toHaveBeenCalled();
     expect(mockClearDaemonPid).toHaveBeenCalled();
+    killSpy.mockRestore();
+  });
+
+  it('removes the lock left by the daemon it ended (Windows: taskkill /F)', () => {
+    mockLoadDaemonSupervisorPid.mockReturnValue(500);
+    mockLoadDaemonPid.mockReturnValue(501);
+    const gone = new Set<number>();
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal === 0) { if (gone.has(pid)) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' }); return true; }
+      if (pid === 500) { gone.add(500); gone.add(501); }
+      return true;
+    }) as typeof process.kill);
+    mockRemoveAbandonedDaemonLock.mockImplementation(() => {
+      // Only once the daemon is gone.
+      expect(gone.has(500)).toBe(true);
+    });
+    expect(stopDaemon('linux')).toBe(true);
+    expect(mockRemoveAbandonedDaemonLock).toHaveBeenCalledWith('/tmp/fake-home/.kraki/daemon.lock');
     killSpy.mockRestore();
   });
 

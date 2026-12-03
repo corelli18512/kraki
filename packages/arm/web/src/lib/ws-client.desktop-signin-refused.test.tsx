@@ -176,6 +176,21 @@ describe('Kraki for Windows: the relay refuses the built-in Kraki\'s sign-in', (
     wsClient.disconnect();
   });
 
+  // Review of #701 (P2-1): Try Again on "Still connecting", and the first
+  // sign-in after setup, showed the failed-connection dialog: the redirect's
+  // disconnect() left "disconnected" for a window with no stored device.
+  it('connecting with the built-in Kraki\'s sign-in reads "connecting" while it signs in, even with no stored device', async () => {
+    accepted.add('gho_ok');
+    installDesktop({ current: 'gho_ok' });
+    const { client, useStore } = await boot();
+    useStore.setState({ status: 'awaiting_login' });
+    expect(client.connectWithDesktopCredentials()).toBe(true);
+    expect(useStore.getState().status).toBe('connecting');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(useStore.getState().status).toBe('connected');
+    client.disconnect();
+  });
+
   it('signs in again after signing out in the same app run (B1)', async () => {
     localStorage.setItem('kraki_device', JSON.stringify({ relay: RELAY, deviceId: 'dev-desktop' }));
     accepted.add('gho_ok');

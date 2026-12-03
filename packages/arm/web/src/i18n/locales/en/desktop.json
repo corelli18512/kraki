@@ -50,7 +50,18 @@
     "signInExpired": "The GitHub code expired. Try again.",
     "signInCancelled": "GitHub sign-in was cancelled.",
     "signInUnverified": "GitHub sign-in could not be verified. Try again.",
-    "signInUnavailable": "Browser sign-in is not available yet."
+    "signInUnavailable": "Browser sign-in is not available yet.",
+    "appSignInTitle": "Sign in to use this window",
+    "appSignInMissing": "Kraki on this PC is set up, but its GitHub sign-in isn't saved on this PC, so this window can't sign in with it. Sign in with GitHub to use this window too.",
+    "appSignInUnusable": "Kraki on this PC uses a sign-in this window can't use. Sign in with GitHub to use this window too.",
+    "appSignInKeyMissing": "Kraki on this PC signs in with an API key, but the key isn't saved on this PC, so this window can't sign in. To enter the key again, run `kraki config reset` in a terminal. Or sign in with GitHub instead.",
+    "stillConnecting": "Still connecting",
+    "stillConnectingDetail": "This window hasn't reached your account yet. Check your network connection, then try again. If it keeps happening, copy the diagnostics into a bug report.",
+    "copyDiagnostics": "Copy Diagnostics",
+    "diagnosticsCopied": "Diagnostics copied",
+    "copyDiagnosticsFailed": "Couldn’t copy diagnostics.",
+    "restartCliTitle": "Restart Kraki in your terminal",
+    "restartCliDetail": "You're signed in. Kraki running from the command line still uses the old sign-in until it restarts. Run `kraki restart` in a terminal so this PC uses the new sign-in too."
   },
   "thisPC": {
     "agentsTitle": "Coding Agents on This PC",
