@@ -134,16 +134,46 @@ for (const installerPath of installerPaths) {
     });
 
     it('says setup did not finish only when it was cancelled (B16)', () => {
-      const cancelled = run('setup_cli() { return 130; }\nrun_setup');
+      const cancelled = run('has_terminal() { return 0; }\nsetup_cli() { return 130; }\nrun_setup');
       expect(cancelled.status).toBe(1);
       expect(cancelled.stdout).toContain('Setup did not finish');
-      const refused = run('setup_cli() { return 1; }\nrun_setup');
+      const refused = run('has_terminal() { return 0; }\nsetup_cli() { return 1; }\nrun_setup');
       expect(refused.status).toBe(1);
       expect(refused.stdout).toContain('Kraki was not started. See the message above.');
       expect(refused.stdout).not.toContain('Setup did not finish');
-      const done = run('setup_cli() { return 0; }\nrun_setup; echo continued');
+      const done = run('has_terminal() { return 0; }\nsetup_cli() { return 0; }\nrun_setup; echo continued');
       expect(done.status).toBe(0);
       expect(done.stdout.trim()).toBe('continued');
+    });
+
+    it('without a terminal (ssh host \'curl … | bash\') says to run kraki instead of a raw /dev/tty error (QA f3 #9)', () => {
+      if (process.platform === 'win32') return;
+      const bin = mkdtempSync(join(tmpdir(), 'kraki-inst-notty-'));
+      stubBin(bin, 'kraki', 'case "$1" in status) echo \'{"ok":true,"config":{"exists":false}}\' ;; *) echo SETUP-RAN ;; esac');
+      // detached = a new session with no controlling terminal, like `ssh host 'cmd'`.
+      const result = spawnSync('sh', ['-c', `${functions}\nINSTALL_DIR=${bin}; BINARY_NAME=kraki\nrun_setup\necho STARTING`], {
+        encoding: 'utf8', env: { PATH: process.env.PATH }, detached: true,
+      });
+      expect(result.stdout).toContain('No terminal — run `kraki` to finish setup.');
+      expect(result.stdout).not.toContain('SETUP-RAN');
+      expect(result.stdout).not.toContain('STARTING');
+      expect(result.stderr).not.toContain('/dev/tty');
+      expect(result.status).toBe(0);
+    });
+
+    it('without a terminal, an upgrade of a set-up computer starts the daemon it stopped again', () => {
+      if (process.platform === 'win32') return;
+      const bin = mkdtempSync(join(tmpdir(), 'kraki-inst-notty-upgrade-'));
+      const status = '{"ok":true,"version":"1.0.0","daemon":{"running":false,"pid":null,"managedLabel":null},"config":{"exists":true,"relay":"wss://relay.example"}}';
+      stubBin(bin, 'kraki', `case "$1" in status) echo '${status}' ;; start) echo DAEMON-STARTED ;; *) echo SETUP-RAN ;; esac`);
+      const result = spawnSync('sh', ['-c', `${functions}\nINSTALL_DIR=${bin}; BINARY_NAME=kraki\nrun_setup\nstart_daemon`], {
+        encoding: 'utf8', env: { PATH: process.env.PATH }, detached: true,
+      });
+      expect(result.stdout).toContain('No terminal — keeping the existing Kraki setup.');
+      expect(result.stdout).not.toContain('run `kraki` to finish setup');
+      expect(result.stdout).not.toContain('SETUP-RAN');
+      expect(result.stdout).toContain('DAEMON-STARTED');
+      expect(result.status).toBe(0);
     });
 
     describe('start_daemon (K-358)', () => {

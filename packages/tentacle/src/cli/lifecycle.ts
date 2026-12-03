@@ -398,9 +398,16 @@ export async function silentStart(config: KrakiConfig): Promise<void> {
     return;
   }
 
-  const pid = await startDaemon(config);
-  // Up to 15 s with a slow relay: show that something is happening.
   const { ora } = await import('../spinner.js');
+  // A cold start on a slow machine can take a minute (agents list models).
+  const starting = ora({ text: 'Starting Kraki…', indent: 2 }).start();
+  let pid: number;
+  try {
+    pid = await startDaemon(config);
+  } finally {
+    starting.stop();
+  }
+  // Up to 15 s with a slow relay: show that something is happening.
   const connecting = ora({ text: 'Connecting to the relay…', indent: 2 }).start();
   const connection = await waitForDaemonConnection();
   connecting.stop();
