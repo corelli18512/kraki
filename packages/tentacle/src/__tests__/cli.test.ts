@@ -62,6 +62,9 @@ vi.mock('../config.js', () => ({
   loadGitHubToken: (...args: unknown[]) => mockLoadGitHubToken(...args),
   loadDaemonPid: vi.fn(() => null),
   loadDaemonIdentity: vi.fn(() => null),
+  getLogsDir: vi.fn(() => join(process.env.KRAKI_HOME!, 'logs')),
+  getDaemonLockPath: vi.fn(() => join(process.env.KRAKI_HOME!, 'daemon.lock')),
+  getDaemonSupervisorPidPath: vi.fn(() => join(process.env.KRAKI_HOME!, 'daemon-supervisor.pid')),
   DEFAULT_LOG_VERBOSITY: 'normal',
 }));
 
@@ -69,6 +72,7 @@ vi.mock('../daemon.js', () => ({
   INTERNAL_DAEMON_WORKER_COMMAND: '__daemon-worker',
   INTERNAL_DAEMON_SMOKE_COMMAND: '__daemon-release-smoke',
   prepareDaemonWorkerBootstrap: (...args: unknown[]) => mockPrepareDaemonWorkerBootstrap(...args),
+  inspectDaemonProcess: vi.fn(() => 'daemon'),
   isDaemonRunning: (...args: unknown[]) => mockIsDaemonRunning(...args),
   getDaemonStatus: (...args: unknown[]) => mockGetDaemonStatus(...args),
   startDaemon: (...args: unknown[]) => mockStartDaemon(...args),
@@ -322,8 +326,9 @@ describe('CLI --version', () => {
 describe('CLI internal daemon worker', () => {
   it('runs the hidden daemon worker command', async () => {
     await runCli(['__daemon-worker']);
+    // It takes the daemon lock first (lazy imports): wait for the worker.
+    await vi.waitFor(() => expect(mockStartWorker).toHaveBeenCalled());
     expect(mockPrepareDaemonWorkerBootstrap).toHaveBeenCalledOnce();
-    expect(mockStartWorker).toHaveBeenCalled();
   });
 
   it('runs the hidden release smoke through the real daemon manager without pairing', async () => {

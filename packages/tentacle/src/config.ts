@@ -329,6 +329,11 @@ export function clearDaemonSupervisorPid(): void {
   try { unlinkSync(getDaemonSupervisorPidPath()); } catch { /* not there */ }
 }
 
+/** Held by the one running daemon of this home (daemon-lock.ts). */
+export function getDaemonLockPath(): string {
+  return join(getKrakiHome(), 'daemon.lock');
+}
+
 // ── Daemon readiness ───────────────────────────────────
 
 export function getDaemonReadyPath(): string {
