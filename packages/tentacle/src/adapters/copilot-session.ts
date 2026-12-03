@@ -1,6 +1,6 @@
 /** Copilot adapter state: per-session entry, pending permissions/questions, small helpers. */
 
-import type { CopilotSession, PermissionRequestResult } from '@github/copilot-sdk';
+import type { CopilotSession, PermissionRequestResult } from '@microsoft/copilot-sdk';
 import { createLogger } from '../logger.js';
 import { TurnTracker } from './turn-tracker.js';
 import { type ToolKind } from './permission-policy.js';
