@@ -154,6 +154,7 @@
   },
   "about": {
     "privacy": "Privacy Policy",
+    "terms": "Terms of Service",
     "backgroundService": "Background Service",
     "relay": "Relay",
     "deviceId": "Device ID",

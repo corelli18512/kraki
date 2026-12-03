@@ -32,6 +32,8 @@ npm i -g @kraki/tentacle
 kraki
 ```
 
+On a Linux server: [Keep Kraki running on a Linux server](https://github.com/corelli18512/kraki/blob/main/docs/linux-server.md).
+
 Or [download the binary manually](https://github.com/corelli18512/kraki/releases/latest).
 
 ## Requirements

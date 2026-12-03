@@ -5,6 +5,7 @@
  * refused token. It must stay on "Sign in again" and connect again only once
  * the built-in Kraki has been signed in again.
  */
+import { createHash } from 'node:crypto';
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -61,6 +62,19 @@ function installRelay() {
   } as unknown as typeof OriginalWebSocket;
 }
 
+/** WebCrypto's digest (the token fingerprint recorded after `auth_ok`)
+ *  settles on Node's thread pool, outside the fake clock: on a loaded CI
+ *  runner one test's fingerprint landed in the next test's stored device,
+ *  which then awaited its own hash and stayed "connecting". Hash at once
+ *  (same SHA-256), so each test's fingerprint settles within it. */
+let digestSpy: { mockRestore: () => void } | null = null;
+function hashAtOnce() {
+  digestSpy = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(async (_algorithm, data) => {
+    const bytes = createHash('sha256').update(new Uint8Array(data as ArrayBuffer)).digest();
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  });
+}
+
 function authAttempts(): string[] {
   return sockets.flatMap((ws) => ws.sentMessages.map((m) => JSON.parse(m) as { type: string; auth?: { token?: string } })
     .filter((m) => m.type === 'auth').map((m) => m.auth?.token ?? ''));
@@ -113,9 +127,11 @@ describe('Kraki for Windows: the relay refuses the built-in Kraki\'s sign-in', (
     localStorage.setItem('kraki-desktop.owner', 'builtIn');
     sockets = [];
     accepted = new Set();
+    hashAtOnce();
     installRelay();
   });
   afterEach(() => {
+    digestSpy?.mockRestore();
     vi.useRealTimers();
     globalThis.WebSocket = OriginalWebSocket;
     delete (window as unknown as { krakiDesktop?: unknown }).krakiDesktop;
@@ -174,6 +190,21 @@ describe('Kraki for Windows: the relay refuses the built-in Kraki\'s sign-in', (
     expect(authAttempts()).toEqual(['gho_revoked', 'gho_new']);
     expect(useStore.getState().status).toBe('connected');
     wsClient.disconnect();
+  });
+
+  // Review of #701 (P2-1): Try Again on "Still connecting", and the first
+  // sign-in after setup, showed the failed-connection dialog: the redirect's
+  // disconnect() left "disconnected" for a window with no stored device.
+  it('connecting with the built-in Kraki\'s sign-in reads "connecting" while it signs in, even with no stored device', async () => {
+    accepted.add('gho_ok');
+    installDesktop({ current: 'gho_ok' });
+    const { client, useStore } = await boot();
+    useStore.setState({ status: 'awaiting_login' });
+    expect(client.connectWithDesktopCredentials()).toBe(true);
+    expect(useStore.getState().status).toBe('connecting');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(useStore.getState().status).toBe('connected');
+    client.disconnect();
   });
 
   it('signs in again after signing out in the same app run (B1)', async () => {

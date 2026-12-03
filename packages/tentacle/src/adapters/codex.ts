@@ -43,9 +43,9 @@ import { tmpdir } from 'node:os';
 import { handleNotification } from './codex-notifications.js';
 import { handleServerRequest, emitNativeQuestion } from './codex-requests.js';
 import { str } from './codex-items.js';
-import { logger, codexShouldAutoApprove, type Mode, DEFAULT_MODE, KRAKI_EFFORTS, mapCodexModels, makeId, errMessage, type PendingPermission, type QueuedInput, type CodexSession, type SessionSidecar, type CodexAdapterOptions, type CodexChildThread } from './codex-session.js';
+import { logger, codexShouldAutoApprove, type Mode, DEFAULT_MODE, KRAKI_EFFORTS, mapCodexModels, withConfiguredModel, configuredCodexModel, makeId, errMessage, type PendingPermission, type QueuedInput, type CodexSession, type SessionSidecar, type CodexAdapterOptions, type CodexChildThread } from './codex-session.js';
 export { unwrapShellCommand } from './codex-items.js';
-export { codexShouldAutoApprove, mapCodexModels, type CodexAdapterOptions } from './codex-session.js';
+export { codexShouldAutoApprove, mapCodexModels, withConfiguredModel, type CodexAdapterOptions } from './codex-session.js';
 
 // ── Adapter ───────────────────────────────────────────────
 
@@ -59,6 +59,8 @@ export class CodexAdapter extends AgentAdapter {
    * messages and turn lifecycle never drive the parent session. */
   childThreads = new Map<string, CodexChildThread>();
   private models: ModelDetail[] = [];
+  /** Codex's model/list as last listed (without the configured model). */
+  private catalogModels: ModelDetail[] = [];
   /** Ephemeral title threads awaiting their final agent message. */
   titleThreads = new Map<string, { text: string; done: (text: string | null) => void }>();
   private stopping = false;
@@ -144,15 +146,20 @@ export class CodexAdapter extends AgentAdapter {
 
   /** model/list; a failed or empty list is retried with backoff (up to 15 min)
    *  and a recovery re-greets the apps. Without this the picker stayed empty
-   *  until the daemon restarted. */
+   *  until the daemon restarted. The model of the user's own Codex config
+   *  leads the list (see withConfiguredModel). */
   private async loadModels(rpc: CodexRpcProcess): Promise<void> {
-    try {
-      const res = await rpc.request<{ data?: unknown }>('model/list', {});
-      this.models = mapCodexModels(res?.data);
-    } catch (err) {
-      logger.warn({ err: errMessage(err) }, 'codex model/list failed');
-    }
-    if (this.models.length === 0) this.scheduleModelRetry();
+    const [catalog, configuredModel] = await Promise.all([
+      rpc.request<{ data?: unknown }>('model/list', {})
+        .then((res) => mapCodexModels(res?.data))
+        .catch((err) => { logger.warn({ err: errMessage(err) }, 'codex model/list failed'); return null; }),
+      rpc.request('config/read', {})
+        .then(configuredCodexModel)
+        .catch((err) => { logger.warn({ err: errMessage(err) }, 'codex config/read failed'); return undefined; }),
+    ]);
+    if (catalog) this.catalogModels = catalog;
+    this.models = withConfiguredModel(this.catalogModels, configuredModel);
+    if (this.catalogModels.length === 0) this.scheduleModelRetry();
   }
 
   private scheduleModelRetry(): void {
@@ -164,7 +171,7 @@ export class CodexAdapter extends AgentAdapter {
       if (this.stopping) return;
       if (!this.rpc?.alive) { this.scheduleModelRetry(); return; }
       void this.loadModels(this.rpc).then(() => {
-        if (this.stopping || this.models.length === 0) return;
+        if (this.stopping || this.catalogModels.length === 0) return;
         logger.info({ models: this.models.map((m) => m.id) }, 'codex model list recovered');
         this.modelRetryDelayMs = CodexAdapter.MODEL_RETRY_FIRST_MS;
         this.onCapabilitiesChanged?.();

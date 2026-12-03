@@ -72,6 +72,10 @@ export interface AppState {
 
   // Authenticated user
   user: { id: string; login: string; provider: string; email?: string; preferences?: Record<string, unknown> } | null;
+  /** The account the persisted data (sessions, drafts, devices, cached
+   *  conversations) belongs to; null when unknown (nothing saved yet, or
+   *  saved by a build before this one). */
+  accountUserId: string | null;
 
   // Data
   sessions: Map<string, WebSessionSummary>;
@@ -88,6 +92,11 @@ export interface AppState {
    *  going online (`lib/this-pc-presence`): its sessions read "starting", not
    *  offline. Always null in a browser. Not persisted. */
   thisPCStartingId: string | null;
+  /** Kraki for Windows: this PC's own computer while the user has taken it
+   *  offline (tray or Settings): the composer offers to bring it online
+   *  instead of "open Kraki on a computer". Always null in a browser. Not
+   *  persisted. */
+  thisPCOfflineByUserId: string | null;
   messages: Map<string, ChatMessage[]>;
   cards: Map<string, SessionCard>;
   /** Subscription cards stay hidden until local history reaches this spine seq. */
@@ -172,6 +181,7 @@ export interface AppActions {
   setStatus: (status: ConnectionStatus) => void;
   setAuth: (deviceId: string) => void;
   setUser: (user: AppState['user']) => void;
+  setAccountUserId: (userId: string) => void;
   setReconnectState: (attempts: number, nextDelayMs: number | null) => void;
 
   // Data
@@ -190,6 +200,7 @@ export interface AppActions {
   /** Its `device_greeting` arrived: no longer amber. */
   setDeviceGreeted: (deviceId: string) => void;
   setThisPCStartingId: (deviceId: string | null) => void;
+  setThisPCOfflineByUserId: (deviceId: string | null) => void;
   appendMessage: (sessionId: string, message: ChatMessage) => void;
   applyCardMessage: (sessionId: string, content: string, reset?: boolean) => void;
   setCardAction: (sessionId: string, action: CardActionState | null) => void;

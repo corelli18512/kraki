@@ -79,13 +79,50 @@ export function isClaudeLoggedOut(info: unknown): boolean {
   return !a.email && !a.apiKeySource && (!a.tokenSource || a.tokenSource === 'none');
 }
 
-/** Map an SDK model alias (`opus`, `opus[1m]`, …) to its ANTHROPIC_* override key. */
+/** Map an SDK model alias (`opus`, `opus[1m]`, …) to its ANTHROPIC_* override key.
+ *  `default` has none: in Claude Code it means "the account's recommended
+ *  model" and clears ANTHROPIC_MODEL / settings `model` (see claudeConfiguredModel). */
 export function aliasEnvKey(alias: string): string | undefined {
   const base = alias.replace(/\[[^\]]*\]$/, '');
   return ({
-    default: 'ANTHROPIC_MODEL',
     opus: 'ANTHROPIC_DEFAULT_OPUS_MODEL',
     sonnet: 'ANTHROPIC_DEFAULT_SONNET_MODEL',
     haiku: 'ANTHROPIC_DEFAULT_HAIKU_MODEL',
   } as Record<string, string>)[base];
+}
+
+/** The model an alias stands for, the way Claude Code resolves it
+ *  (`opus` → ANTHROPIC_DEFAULT_OPUS_MODEL when set); other ids unchanged. */
+export function resolveClaudeAlias(model: string, env: Record<string, string | undefined>): string {
+  const key = aliasEnvKey(model);
+  return (key && env[key]) || model;
+}
+
+/** The `env` and `model` keys of Claude Code settings (merged or one file). */
+export interface ClaudeModelSettings { env?: Record<string, unknown>; model?: unknown }
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/** The main model the user's own Claude Code starts with when nobody passes
+ *  `--model` (Claude Code 2.1.156): settings `env` is applied over the process
+ *  env, so the settings' ANTHROPIC_MODEL wins, then the process ANTHROPIC_MODEL,
+ *  then the merged settings `model`. `settings` is Claude Code's merged cascade
+ *  (managed policy > local > project > user). Undefined = the account default. */
+export function claudeConfiguredModel(settings: ClaudeModelSettings, env: Record<string, string | undefined>): string | undefined {
+  return nonEmpty(settings.env?.ANTHROPIC_MODEL) ?? nonEmpty(env.ANTHROPIC_MODEL) ?? nonEmpty(settings.model);
+}
+
+/** The user settings.json alone: the fallback when the SDK cannot resolve the
+ *  full settings cascade. */
+export function readClaudeUserSettings(configDir: string): ClaudeModelSettings {
+  const settingsPath = join(configDir, 'settings.json');
+  if (!existsSync(settingsPath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(settingsPath, 'utf8')) as unknown;
+    return parsed && typeof parsed === 'object' ? parsed as ClaudeModelSettings : {};
+  } catch {
+    return {}; // loadClaudeSettingsEnv already warns about a malformed file
+  }
 }

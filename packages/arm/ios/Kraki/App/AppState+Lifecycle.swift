@@ -81,11 +81,31 @@ extension AppState {
 
     /// Clear any persisted relay URL so the next launch falls back to the
     /// default. Used during logout so a fresh login goes through the
-    /// dispatcher and gets re-pinned to the correct region.
+    /// dispatcher and gets re-pinned to the correct region. The default is
+    /// the one a cold launch picks (a debug build's `KRAKI_RELAY_URL` too).
     func clearStoredRelayURL() {
         Self.sharedDefaults.removeObject(forKey: Self.relayURLKey)
-        relayURL = Self.defaultRelayURL
+        relayURL = Self.resolveDefaultRelayURL()
     }
+
+    #if os(iOS)
+    /// The Welcome screen offers "Sign in with GitHub" once the relay has
+    /// answered `auth_info`. Logging out and account deletion close the
+    /// socket and forget that answer, and nothing reconnected until the app
+    /// was relaunched (P12 F2). Called when the Welcome screen shows or
+    /// comes back to the foreground: connect to the relay a cold launch
+    /// would use, and `bootstrapAuth` asks for `auth_info` again.
+    func requestSignInOptionsIfNeeded() {
+        guard githubClientId == nil, !hasStoredCredentials, connectionStatus == .awaitingLogin,
+              pairingInFlightSince == nil, UIApplication.shared.applicationState != .background,
+              let wsClient, wsClient.state == .disconnected else { return }
+        if wsClient.relayURL == relayURL {
+            wsClient.connect()
+        } else {
+            wsClient.setRelayURL(relayURL)
+        }
+    }
+    #endif
 
     /// Sign the user out: drop the WS, wipe stored credentials, and
     /// reset everything to the pre-login state so RootView routes
@@ -192,6 +212,18 @@ extension AppState {
         commandSender?.reset()
         messageProvider?.clear()
         sessionSubscriptionController = SessionSubscriptionController(host: self)
+    }
+
+    /// Another account signed in on this device: drop the previous
+    /// account's sessions, drafts, devices, cached conversations and unsent
+    /// messages, as sign-out does, keeping the new sign-in's credentials.
+    func clearPreviousAccountData() {
+        iosVoiceComposer.discard()
+        commandSender?.reset()
+        messageProvider?.clear()
+        sessionStore.reset()
+        deviceStore.reset()
+        messageStore.reset()
     }
 
     /// Called when the app returns to foreground. Reset backoff and

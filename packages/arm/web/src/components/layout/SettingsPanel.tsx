@@ -38,6 +38,7 @@ import { SettingsTabIcon } from './SettingsTabIcon';
 import { deviceLastOnline } from '../../lib/device-last-online';
 import { copyText } from '../../lib/clipboard';
 import { cycleTabFocus } from '../../lib/focus-trap';
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL, legalPageUrl } from '../../lib/legal-pages';
 import {
   notificationsEnabled as readNotificationsEnabled,
   setNotificationsEnabled as saveNotificationsEnabled,
@@ -71,7 +72,10 @@ function PerformanceDataSection() {
         <SettingsSwitch label={t('performance.share')} on={on} onChange={(next) => { setOn(next); void diag.setEnabled(next); }} />
       </SettingsRow>
       <div className="kp-row">
-        <a href="https://app.kraki.chat/privacy/" target="_blank" rel="noreferrer" className="text-kraki-500">{t('about.privacy')}</a>
+        <a href={legalPageUrl(PRIVACY_POLICY_URL)} target="_blank" rel="noreferrer" className="text-kraki-500">{t('about.privacy')}</a>
+      </div>
+      <div className="kp-row">
+        <a href={legalPageUrl(TERMS_OF_SERVICE_URL)} target="_blank" rel="noreferrer" className="text-kraki-500">{t('about.terms')}</a>
       </div>
     </SettingsSection>
   );
@@ -600,7 +604,8 @@ export function SettingsPanel({
       <hr className="my-1.5 w-[220px] border-border-primary" />
       <div className="flex flex-wrap justify-center gap-4 text-xs font-medium text-kraki-500">
         {[
-          [t('about.privacy'), 'https://app.kraki.chat/privacy/'],
+          [t('about.privacy'), legalPageUrl(PRIVACY_POLICY_URL)],
+          [t('about.terms'), legalPageUrl(TERMS_OF_SERVICE_URL)],
           [t('about.website'), 'https://kraki.chat'],
           [t('about.documentation'), 'https://kraki.chat/docs'],
           ['GitHub', 'https://github.com/corelli18512/kraki'],

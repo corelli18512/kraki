@@ -196,6 +196,10 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   // ("Starting…", spinner), never under Offline — its rows say "starting".
   const startingPC = startingId ? offline.find((d) => d.id === startingId) : undefined;
   const offlineListed = useMemo(() => offline.filter((d) => d.id !== startingPC?.id), [offline, startingPC]);
+  // This PC while the user has it taken offline: Kraki is open here, so the
+  // way back is to bring it online, not "open Kraki on a computer".
+  const offlineByUserId = useStore((s) => s.thisPCOfflineByUserId);
+  const offlineByUserPC = offlineByUserId && !startingPC ? offline.find((d) => d.id === offlineByUserId) : undefined;
 
   const text = useStore((s) => s.drafts.get(NEW_SESSION_DRAFT_ID) ?? '');
   const setDraft = useStore((s) => s.setDraft);
@@ -498,6 +502,7 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
         presenceKnown={presenceKnown}
         thisPCStarting={startingPC && (deviceId === startingPC.id || online.length === 0)
           ? (startingPC.id === localId ? localName : startingPC.name) : undefined}
+        thisPCOfflineByUser={!!offlineByUserPC && (deviceId === offlineByUserPC.id || online.length === 0)}
         starting={starting}
         anyOnline={online.length > 0}
         availability={availability}
@@ -508,11 +513,13 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
   );
 }
 
-function StatusLine({ presenceKnown, thisPCStarting, starting, anyOnline, availability, deviceName, isThisPC }: {
+function StatusLine({ presenceKnown, thisPCStarting, thisPCOfflineByUser, starting, anyOnline, availability, deviceName, isThisPC }: {
   presenceKnown: boolean;
   /** This PC's name while its service comes online and it is chosen or the
    *  only hope: "This PC is starting…", not "No computer is online". */
   thisPCStarting?: string;
+  /** The user took this PC offline, and it is chosen or the only hope. */
+  thisPCOfflineByUser: boolean;
   starting: boolean; anyOnline: boolean; availability: AgentAvailability; deviceName?: string; isThisPC: boolean;
 }) {
   const { t } = useTranslation('sessions');
@@ -525,6 +532,7 @@ function StatusLine({ presenceKnown, thisPCStarting, starting, anyOnline, availa
   if (thisPCStarting !== undefined) {
     return <div className="ns-hint" role="status"><span className="ns-spinner" />{t('composer.thisPCStarting', { name: thisPCStarting })}</div>;
   }
+  if (thisPCOfflineByUser) return <ThisPCOfflineHint />;
   if (!anyOnline) {
     return <div className="ns-hint"><MoonStar className="ns-hint-icon" />{t('composer.noComputers')}</div>;
   }
@@ -536,6 +544,23 @@ function StatusLine({ presenceKnown, thisPCStarting, starting, anyOnline, availa
     return <div className="ns-hint"><MoonStar className="ns-hint-icon" />{deviceName === undefined ? t('composer.thisComputerOffline') : t('composer.deviceOffline', { deviceName })}</div>;
   }
   return <NoAgentsGuide deviceName={deviceName} isThisPC={isThisPC} />;
+}
+
+/** The user took this PC offline (QA win-retest N3): say so, with the way back. */
+function ThisPCOfflineHint() {
+  const { t } = useTranslation('sessions');
+  const [bringing, setBringing] = useState(false);
+  const bringOnline = () => {
+    setBringing(true);
+    const done = desktop?.settings?.goOnline?.() ?? desktop?.builtIn?.enable();
+    void Promise.resolve(done).catch(() => {}).finally(() => setBringing(false));
+  };
+  return (
+    <div className="ns-hint" data-testid="new-session-this-pc-offline">
+      <MoonStar className="ns-hint-icon" />{t('composer.thisPCOfflineByUser')}
+      <button type="button" className="ns-check" disabled={bringing} onClick={bringOnline}>{t('composer.bringThisPCOnline')}</button>
+    </div>
+  );
 }
 
 const INSTALL_LINKS = [
