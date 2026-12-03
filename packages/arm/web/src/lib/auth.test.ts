@@ -39,6 +39,7 @@ function deps() {
     reconnectLater: vi.fn(),
     redirectToRelay: vi.fn(),
     currentRelay: 'wss://relay.kraki.chat',
+    forgetAccount: vi.fn(),
   };
 }
 
@@ -101,6 +102,30 @@ describe('processAuthError: credential wipe policy', () => {
     const d = deps();
     processAuthError({ code: 'user_not_found', message: 'User not found' }, 'dev_x', d);
     expect(d.clearStoredDeviceId).toHaveBeenCalled();
+  });
+
+  // P12 F1: a device removed from its account (or whose account is gone) must
+  // not leave that account's drafts and conversations to the next user.
+  it.each(['unknown_device', 'device_not_found', 'user_not_found'])('wipes the account data on %s (device no longer in the account)', (code) => {
+    localStorageMock._seed('kraki_device', JSON.stringify({ relay: 'wss://r', deviceId: 'dev_x' }));
+    const d = deps();
+    processAuthError({ code, message: 'gone' }, 'dev_x', d);
+    expect(d.forgetAccount).toHaveBeenCalledOnce();
+  });
+
+  it.each(['invalid_signature', 'auth_unavailable', 'service_unavailable', 'auth_rejected', 'rate_limited', 'key_changed', 'no_pending_challenge'])('keeps the account data on %s', (code) => {
+    localStorageMock._seed('kraki_device', JSON.stringify({ relay: 'wss://r', deviceId: 'dev_x' }));
+    const d = deps();
+    processAuthError({ code, message: 'x' }, 'dev_x', d);
+    expect(d.forgetAccount).not.toHaveBeenCalled();
+  });
+
+  it('keeps the account data on a region redirect, trusted or not', () => {
+    localStorageMock._seed('kraki_device', JSON.stringify({ relay: 'wss://cn.relay', deviceId: 'dev_x' }));
+    const d = deps();
+    processAuthError({ code: 'wrong_region', redirect: 'wss://relay.kraki.chat', deviceId: 'dev_x' }, 'dev_x', d);
+    processAuthError({ code: 'wrong_region', redirect: 'wss://evil.example', deviceId: 'dev_x' }, 'dev_x', d);
+    expect(d.forgetAccount).not.toHaveBeenCalled();
   });
 
   it('still redirects to the assigned region on wrong_region', () => {

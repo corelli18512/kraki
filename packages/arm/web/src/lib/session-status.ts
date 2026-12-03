@@ -70,6 +70,13 @@ export function modelDisplayName(
   return model;
 }
 
+/** The agent a session runs, as its computer lists it, or undefined when that
+ *  computer does not list it (now). A session's Model choices are its own
+ *  agent's only: another agent's model breaks the session (QA p4 F7). */
+export function sessionAgentOf<A extends { id?: string }>(agents: readonly A[] | undefined, agent: string | undefined): A | undefined {
+  return agent ? agents?.find((a) => a.id === agent) : undefined;
+}
+
 /** The tab title's count: unread messages, plus each Session waiting on an
  *  approval or an answer that is not already counted as unread, so a pending
  *  approval in a background tab shows (K-220). */

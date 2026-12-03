@@ -6,6 +6,7 @@ import { DevicePanel } from './DevicePanel';
 import { SessionInfoPanel } from './SessionInfoPanel';
 import { availableUpdate } from '../../lib/device-update';
 import { useDevicePresence } from '../../lib/device-presence';
+import { sessionAgentOf } from '../../lib/session-status';
 import { DevicePresenceDot } from '../sessions/DevicePresenceViews';
 import type { DeviceSummary } from '@kraki/protocol';
 
@@ -65,6 +66,7 @@ export function DeviceGrid() {
 
   const agentsList = selectedDevice ? deviceAgents.get(selectedDevice.id) : undefined;
   const models = agentsList?.flatMap(a => a.models ?? []);
+  const sessionAgent = sessionAgentOf(agentsList, selectedSession?.agent);
   const version = selectedDevice ? deviceVersions.get(selectedDevice.id) : undefined;
 
   const handleSelectDevice = useCallback((id: string) => {
@@ -139,8 +141,8 @@ export function DeviceGrid() {
           <SessionInfoPanel
             session={selectedSession}
             usage={sessionUsage.get(selectedSession.id)}
-            models={models}
-            modelDetails={agentsList?.flatMap(a => a.modelDetails ?? [])}
+            models={sessionAgent?.models}
+            modelDetails={sessionAgent?.modelDetails}
             onClose={() => setSelectedSessionId(null)}
           />
         </div>

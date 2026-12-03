@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { diag } from '../../lib/diag';
 import { SettingsAlert } from './SettingsControls';
-import { resetVoice } from '../../lib/voice/voice';
+import { clearLocalAccountData } from '../../lib/local-account-data';
 import { desktop, setDesktopSignedOut } from '../../lib/desktop';
 import { useState } from 'react';
 import { useStore } from '../../hooks/useStore';
@@ -29,7 +29,6 @@ function SignOutIcon({ className }: { className?: string }) {
 /** Sign out only this app; computers retain their session storage. */
 export function signOut() {
     diag.phase('logout');
-    const savedClientId = useStore.getState().githubClientId;
     const browser = !desktop;
     // This browser's push subscription and keys belong to the signed-out
     // device: stop its pushes, and make anything still on the way
@@ -43,11 +42,9 @@ export function signOut() {
     setDesktopSignedOut(true);
     wsClient.disconnect();
     if (browser) wsClient.forgetDeviceKeys();
-    resetVoice();
-    useStore.getState().reset();
-    useStore.setState({ githubClientId: savedClientId, status: 'awaiting_login' });
+    clearLocalAccountData();
+    useStore.setState({ status: 'awaiting_login' });
     window.history.replaceState({}, '', '/');
-    void import('../../lib/message-db').then(({ clearAllMessages }) => clearAllMessages());
 }
 
 export function ProfileBar({ compact = false, menu = false }: { compact?: boolean; menu?: boolean } = {}) {

@@ -194,9 +194,36 @@ class MessageProvider {
    */
   ensureLoaded(sessionId: string): void {
     const lastSeq = this.tentacleLastSeq.get(sessionId);
-    if (!lastSeq || lastSeq <= 0) return;
+    if (!lastSeq || lastSeq <= 0) {
+      void this.showCachedTail(sessionId);
+      return;
+    }
 
     this.reconcileTail(sessionId, lastSeq);
+  }
+
+  /**
+   * The session's computer has not listed it since this page loaded (it is
+   * offline, or not yet back): show the newest rows this browser cached, as
+   * the iPhone does, without asking the Tentacle (P4 F3). Not coverage: its
+   * session_list reconciles the tail when it comes back. Rows already in
+   * memory are newer and stay.
+   */
+  private async showCachedTail(sessionId: string): Promise<void> {
+    let cached: ChatMessage[];
+    try {
+      const db = await loadMessageDb();
+      const newest = await db.getLastSeq(sessionId);
+      if (newest <= 0) return;
+      cached = await db.getMessagesInRange(sessionId, Math.max(1, newest - 49), newest);
+    } catch {
+      return;
+    }
+    // Signed out meanwhile (the session is gone), or the computer listed it:
+    // its own reconciliation reads the cache too.
+    if (this.tentacleLastSeq.has(sessionId) || !getStore().sessions.has(sessionId)) return;
+    const held = new Set((getStore().messages.get(sessionId) ?? []).map((m) => (m as { seq?: number }).seq));
+    this.deliverMessages(sessionId, cached.filter((m) => !held.has((m as { seq?: number }).seq)));
   }
 
   /**
