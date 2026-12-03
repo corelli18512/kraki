@@ -1,7 +1,7 @@
 /**
  * Unit tests for CopilotAdapter.
  *
- * These tests mock the @github/copilot-sdk so they run fast
+ * These tests mock the @microsoft/copilot-sdk so they run fast
  * without needing the Copilot CLI installed. They verify:
  *  - Adapter lifecycle (start/stop)
  *  - Session creation and config forwarding
@@ -15,7 +15,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { resolve, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 // Mock the logger so tests don't emit log output
 vi.mock('../../logger.js', () => {
@@ -74,7 +73,6 @@ type MockSession = ReturnType<typeof createMockSession>;
 
 const fakeRepoRoot = resolve('/tmp/repo');
 const fakeSdkSessionPath = resolve(fakeRepoRoot, 'node_modules', '@github', 'copilot-sdk', 'dist', 'session.js');
-const fakeAdapterUrl = pathToFileURL(resolve(fakeRepoRoot, 'packages', 'tentacle', 'src', 'adapters', 'copilot.ts')).href;
 const fakeCopilotPath = process.platform === 'win32' ? 'C:\\Tools\\copilot.exe' : '/opt/homebrew/bin/copilot';
 
 let mockSessions: MockSession[];
@@ -87,15 +85,11 @@ let mockGetAuthStatus: Mock;
 const mockExistsSync = vi.fn();
 const mockReadFileSync = vi.fn();
 const mockWriteFileSync = vi.fn();
-let mockRegisterHooks: Mock | undefined;
-let mockRegister: Mock | undefined;
 
-vi.mock('@github/copilot-sdk', () => {
+vi.mock('@microsoft/copilot-sdk', () => {
   return {
     RuntimeConnection: {
-      forStdio: vi.fn((opts?: { path?: string; args?: readonly string[] }) => ({ kind: 'stdio', ...opts })),
-      forTcp: vi.fn((opts?: Record<string, unknown>) => ({ kind: 'tcp', ...opts })),
-      forUri: vi.fn((url: string) => ({ kind: 'uri', url })),
+      forSpawnedStdio: vi.fn((opts?: { path?: string; env?: Record<string, string | undefined> }) => ({ kind: 'spawned-stdio', ...opts })),
     },
     CopilotClient: vi.fn().mockImplementation((options: Record<string, unknown>) => {
       capturedClientOptions.push(options);
@@ -133,15 +127,6 @@ vi.mock('node:fs', () => ({
   cpSync: vi.fn(),
 }));
 
-vi.mock('node:module', () => ({
-  get registerHooks() {
-    return mockRegisterHooks;
-  },
-  get register() {
-    return mockRegister;
-  },
-}));
-
 // The packaged (SEA) build waits differently for a late Copilot CLI.
 const sea = vi.hoisted(() => ({ value: false }));
 vi.mock('node:sea', () => ({ isSea: () => sea.value }));
@@ -157,10 +142,7 @@ const mockedExecSync = realExecSync as unknown as Mock;
 
 import { CopilotAdapter, AgentAdapter } from '../index.js';
 import { evictIdleSessions } from '../copilot-eviction.js';
-import {
-  installCopilotSdkImportCompatibility,
-  resolveCopilotCliPath,
-} from '../copilot.js';
+import { resolveCopilotCliPath } from '../copilot.js';
 import { getKrakiHome } from '../../config.js';
 
 // ── Tests ───────────────────────────────────────────────
@@ -184,8 +166,6 @@ describe('CopilotAdapter', () => {
     mockListSessions = vi.fn().mockResolvedValue([]);
     mockResumeSessionError = null;
     mockGetAuthStatus = vi.fn().mockResolvedValue({ isAuthenticated: true });
-    mockRegisterHooks = vi.fn();
-    mockRegister = vi.fn();
     mockExistsSync.mockImplementation(
       (path: string) =>
         path === fakeSdkSessionPath ||
@@ -232,12 +212,13 @@ describe('CopilotAdapter', () => {
     it('start() passes useLoggedInUser: true and the resolved Copilot CLI path to the SDK', async () => {
       await adapter.start();
 
-      // copilot-sdk 1.0.x takes the CLI path via a RuntimeConnection, not the
-      // legacy top-level `cliPath` option.
+      // SDK 2 hosts its own in-process runtime unless told otherwise: Kraki
+      // always spawns the user's Copilot CLI over stdio.
       expect(capturedClientOptions[0]).toEqual(
         expect.objectContaining({
-          useLoggedInUser: true,
-          connection: expect.objectContaining({ kind: 'stdio', path: fakeCopilotPath }),
+          mode: 'coding-agent',
+          github: { useLoggedInUser: true },
+          runtime: expect.objectContaining({ kind: 'spawned-stdio', path: fakeCopilotPath, env: expect.any(Object) }),
         }),
       );
       // Static gitHubToken should NOT be injected — copilot server owns auth refresh
@@ -298,28 +279,26 @@ describe('CopilotAdapter', () => {
     });
   });
 
-  describe('installCopilotSdkImportCompatibility', () => {
-    it('uses registerHooks when available', () => {
-      expect(installCopilotSdkImportCompatibility(fakeAdapterUrl))
-        .toBe('hook');
-      expect(mockRegisterHooks).toHaveBeenCalledTimes(1);
-      expect(mockRegister).not.toHaveBeenCalled();
-      expect(mockWriteFileSync).not.toHaveBeenCalled();
+  describe('Copilot CLI not on PATH', () => {
+    beforeEach(() => {
+      mockedExecSync.mockImplementation((command: string) => {
+        if (command.includes('command -v copilot') || command.includes('where.exe copilot')) throw new Error('not found');
+        return '';
+      });
+    });
+    afterEach(() => { delete process.env.COPILOT_CLI_PATH; });
+
+    it('fails outside the packaged build too: SDK 2 bundles no Copilot CLI to fall back to', async () => {
+      await expect(adapter.start()).rejects.toThrow(/Copilot CLI not found/);
+      expect(capturedClientOptions).toHaveLength(0);
     });
 
-    it('falls back to module.register when sync hooks are unavailable', () => {
-      mockRegisterHooks = undefined;
-
-      expect(installCopilotSdkImportCompatibility(fakeAdapterUrl))
-        .toBe('hook');
-      expect(mockRegister).toHaveBeenCalledTimes(1);
-      expect(mockRegister).toHaveBeenCalledWith(
-        expect.stringMatching(/^data:text\/javascript,/),
-        fakeAdapterUrl,
-      );
-      expect(mockWriteFileSync).not.toHaveBeenCalled();
+    it('leaves COPILOT_CLI_PATH to the SDK', async () => {
+      process.env.COPILOT_CLI_PATH = '/custom/copilot';
+      await adapter.start();
+      expect(capturedClientOptions[0].runtime).toEqual(expect.objectContaining({ kind: 'spawned-stdio' }));
+      expect(capturedClientOptions[0].runtime).not.toHaveProperty('path');
     });
-
   });
 
   describe('K-281: Copilot CLI missing at start in the packaged build', () => {
@@ -463,8 +442,8 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.createSession({});
       const config = capturedSessionConfigs[0];
-      expect(typeof config.onPermissionRequest).toBe('function');
-      expect(typeof config.onUserInputRequest).toBe('function');
+      expect(typeof config.permissions.onRequest).toBe('function');
+      expect(typeof config.interaction.onUserInputRequest).toBe('function');
     });
   });
 
@@ -481,8 +460,8 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.resumeSession('existing-session');
       const config = capturedResumeConfigs[0].config;
-      expect(typeof config.onPermissionRequest).toBe('function');
-      expect(typeof config.onUserInputRequest).toBe('function');
+      expect(typeof config.permissions.onRequest).toBe('function');
+      expect(typeof config.interaction.onUserInputRequest).toBe('function');
     });
   });
 
@@ -949,7 +928,7 @@ describe('CopilotAdapter', () => {
       adapter.setSessionMode('mock-sess-1', 'safe');
 
       // Simulate SDK calling onPermissionRequest
-      const handler = capturedSessionConfigs[0].onPermissionRequest;
+      const handler = capturedSessionConfigs[0].permissions.onRequest;
       const resultPromise = handler(
         { kind: 'shell', command: 'npm test' },
         { sessionId: 'mock-sess-1' },
@@ -977,7 +956,7 @@ describe('CopilotAdapter', () => {
       await adapter.createSession({});
       adapter.setSessionMode('mock-sess-1', 'safe');
 
-      const handler = capturedSessionConfigs[0].onPermissionRequest;
+      const handler = capturedSessionConfigs[0].permissions.onRequest;
       const resultPromise = handler(
         { kind: 'write', fileName: 'foo.ts', intention: 'Edit file' },
         { sessionId: 'mock-sess-1' },
@@ -1000,7 +979,7 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.createSession({});
 
-      const handler = capturedSessionConfigs[0].onUserInputRequest;
+      const handler = capturedSessionConfigs[0].interaction.onUserInputRequest;
       const resultPromise = handler(
         { question: 'Which framework?', choices: ['React', 'Vue'], allowFreeform: true },
         { sessionId: 'mock-sess-1' },
@@ -1044,7 +1023,7 @@ describe('CopilotAdapter', () => {
       await adapter.createSession({});
       adapter.setSessionMode('mock-sess-1', 'safe');
 
-      const handler = capturedSessionConfigs[0].onPermissionRequest;
+      const handler = capturedSessionConfigs[0].permissions.onRequest;
       const resultPromise = handler(
         { kind: 'shell', command: 'rm -rf /' },
         { sessionId: 'mock-sess-1' },
@@ -1062,7 +1041,7 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.createSession({});
 
-      const handler = capturedSessionConfigs[0].onUserInputRequest;
+      const handler = capturedSessionConfigs[0].interaction.onUserInputRequest;
       const resultPromise = handler(
         { question: 'Which framework?' },
         { sessionId: 'mock-sess-1' },
@@ -1169,7 +1148,7 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.createSession({});
       adapter.setSessionMode('mock-sess-1', 'safe');
-      handler = capturedSessionConfigs[0].onPermissionRequest;
+      handler = capturedSessionConfigs[0].permissions.onRequest;
     });
 
     it('safe mode lets reads and fetches run without a card', async () => {
@@ -1499,57 +1478,6 @@ describe('CopilotAdapter', () => {
       }
     });
 
-    it('falls back to gh CLI when no env vars set', async () => {
-      const origGH = process.env.GITHUB_TOKEN;
-      const origGH2 = process.env.GH_TOKEN;
-      delete process.env.GITHUB_TOKEN;
-      delete process.env.GH_TOKEN;
-      mockedExecSync.mockReturnValueOnce('cli-token\n');
-      try {
-        const a = new CopilotAdapter();
-        await a.start();
-      } finally {
-        if (origGH) process.env.GITHUB_TOKEN = origGH;
-        else delete process.env.GITHUB_TOKEN;
-        if (origGH2) process.env.GH_TOKEN = origGH2;
-        else delete process.env.GH_TOKEN;
-      }
-    });
-
-    it('handles gh CLI returning empty string', async () => {
-      const origGH = process.env.GITHUB_TOKEN;
-      const origGH2 = process.env.GH_TOKEN;
-      delete process.env.GITHUB_TOKEN;
-      delete process.env.GH_TOKEN;
-      mockedExecSync.mockReturnValueOnce('');
-      try {
-        const a = new CopilotAdapter();
-        await a.start();
-      } finally {
-        if (origGH) process.env.GITHUB_TOKEN = origGH;
-        else delete process.env.GITHUB_TOKEN;
-        if (origGH2) process.env.GH_TOKEN = origGH2;
-        else delete process.env.GH_TOKEN;
-      }
-    });
-
-    it('handles gh CLI throwing an error', async () => {
-      const origGH = process.env.GITHUB_TOKEN;
-      const origGH2 = process.env.GH_TOKEN;
-      delete process.env.GITHUB_TOKEN;
-      delete process.env.GH_TOKEN;
-      mockedExecSync.mockImplementationOnce(() => { throw new Error('gh not found'); });
-      try {
-        const a = new CopilotAdapter();
-        await a.start(); // should not throw — falls through to SDK auth
-      } finally {
-        if (origGH) process.env.GITHUB_TOKEN = origGH;
-        else delete process.env.GITHUB_TOKEN;
-        if (origGH2) process.env.GH_TOKEN = origGH2;
-        else delete process.env.GH_TOKEN;
-      }
-    });
-
     it('passes cliPath when provided', async () => {
       const a = new CopilotAdapter({ cliPath: '/custom/copilot' });
       await a.start();
@@ -1565,7 +1493,7 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.createSession({});
 
-      const handler = capturedSessionConfigs[0].onUserInputRequest;
+      const handler = capturedSessionConfigs[0].interaction.onUserInputRequest;
       handler({ question: 'Name?' }, { sessionId: 'mock-sess-1' });
 
       const data = qSpy.mock.calls[0][1];
@@ -1578,7 +1506,7 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.createSession({});
 
-      const handler = capturedSessionConfigs[0].onUserInputRequest;
+      const handler = capturedSessionConfigs[0].interaction.onUserInputRequest;
       const resultPromise = handler(
         { question: 'Pick one:', choices: ['A', 'B'], allowFreeform: false },
         { sessionId: 'mock-sess-1' },
@@ -1596,7 +1524,7 @@ describe('CopilotAdapter', () => {
       await adapter.start();
       await adapter.createSession({});
 
-      const handler = capturedSessionConfigs[0].onUserInputRequest;
+      const handler = capturedSessionConfigs[0].interaction.onUserInputRequest;
       handler({}, { sessionId: 'mock-sess-1' });
 
       expect(qSpy.mock.calls[0][1].question).toBe('');

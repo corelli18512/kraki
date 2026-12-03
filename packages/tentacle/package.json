@@ -47,11 +47,11 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.156",
     "@earendil-works/pi-coding-agent": "1.5.2",
-    "@github/copilot-sdk": "^1.0.1",
     "@inquirer/prompts": "^8.3.2",
     "@kraki/crypto": "workspace:*",
     "@kraki/protocol": "workspace:*",
     "@kraki/pulse": "workspace:*",
+    "@microsoft/copilot-sdk": "^2.0.6",
     "chalk": "^5.6.2",
     "https-proxy-agent": "^9.1.0",
     "minimatch": "10.2.6",

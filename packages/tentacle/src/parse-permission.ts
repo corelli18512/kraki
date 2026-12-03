@@ -5,7 +5,7 @@
  * Returns proper @kraki/protocol ToolArgs for end-to-end type safety.
  */
 
-import type { PermissionRequest } from '@github/copilot-sdk';
+import type { PermissionRequest } from '@microsoft/copilot-sdk';
 import type { ToolArgs } from '@kraki/protocol';
 
 /** Normalised representation of a permission request with typed tool args. */
