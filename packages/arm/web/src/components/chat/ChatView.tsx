@@ -215,15 +215,22 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
   const [unseen, setUnseen] = useState(false);
   const [composerHeight, setComposerHeight] = useState(72);
   const measuredComposerHeight = useRef(72);
+  // The note above the message box (computer offline / starting) with its
+  // margin; 0 when none shows.
+  const hintBox = useRef<HTMLDivElement>(null);
+  const [hintFootprint, setHintFootprint] = useState(0);
+  const measuredHintFootprint = useRef(0);
   const narrow = useNarrow();
   // Mac's floating composer grows over chat, without moving the newest edge.
   // ChatBottomObstruction: 36 capsule + 2×12 bottom padding − 6 row margin.
-  const bottomClearance = narrow ? composerHeight + 8 : 54;
+  // A persistent note above it counts as footprint, as on Mac and iPhone
+  // (`offlineNoticeHeight`): the newest bubble rests above it (QA p4 F9).
+  const bottomClearance = narrow ? composerHeight + 8 : 54 + hintFootprint;
   // Desktop: the dock's growth above its resting height (multiline draft,
   // dictation, compaction status) covers the tail; give the list that much
   // extra reach so it can be scrolled into view (Mac composerOverlayInset).
   const restingDock = useRef<number | null>(null);
-  const overlayReach = narrow || restingDock.current === null ? 0 : Math.max(0, Math.round(composerHeight - restingDock.current));
+  const overlayReach = narrow || restingDock.current === null ? 0 : Math.max(0, Math.round(composerHeight - hintFootprint - restingDock.current));
   const historyBox = useRef<HTMLDivElement>(null);
   const [historyHeight, setHistoryHeight] = useState(0);
   const measuredHistoryHeight = useRef(0);
@@ -319,14 +326,20 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
     const height = composerBox.current?.getBoundingClientRect().height;
     // An unlaid-out/hidden dock has no usable clearance; retain its last size.
     if (!height) return;
-    // Preserve desktop overlay reach when no history strip is present.
-    if (restingDock.current === null || height < restingDock.current) restingDock.current = height;
-    if (height === measuredComposerHeight.current) return;
+    const hint = hintBox.current;
+    const footprint = hint ? Math.ceil(hint.getBoundingClientRect().height + (parseFloat(getComputedStyle(hint).marginBottom) || 0)) : 0;
+    // Preserve desktop overlay reach when no history strip is present. The
+    // note is footprint, not growth over the tail.
+    const resting = height - footprint;
+    if (restingDock.current === null || resting < restingDock.current) restingDock.current = resting;
+    if (height === measuredComposerHeight.current && footprint === measuredHintFootprint.current) return;
     // Set the guard before publishing: the resulting commit/observer delivery
     // must not feed the same measurement back into another synchronous commit.
     measuredComposerHeight.current = height;
-    if (synchronous) flushSync(() => setComposerHeight(height));
-    else setComposerHeight(height);
+    measuredHintFootprint.current = footprint;
+    const publish = () => { setComposerHeight(height); setHintFootprint(footprint); };
+    if (synchronous) flushSync(publish);
+    else publish();
   }, []);
   // Parent commits (including compaction/session changes) settle before paint.
   // Do not flushSync from a React lifecycle.
@@ -541,7 +554,7 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
       )}
       <div className="kjump" style={{
         // MacComposerMetrics: bottomPadding12 + control36 + stackGap9.
-        bottom: narrow ? composerHeight + 8 : 57,
+        bottom: narrow ? composerHeight + 8 : 57 + hintFootprint,
         '--k-jump-light': navigationColors.light,
         '--k-jump-dark': navigationColors.dark,
       } as CSSProperties}>
@@ -575,12 +588,12 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
           </div>
         )}
         {deviceHint === 'offline' && (
-          <div className="kchat-hint" data-testid="chat-offline-hint">
+          <div ref={hintBox} className="kchat-hint" data-testid="chat-offline-hint">
             <span>{t('session.offline', { device: session?.deviceName ?? t('session.device') })}</span>
           </div>
         )}
         {deviceHint === 'starting' && (
-          <div className="kchat-hint" role="status" data-testid="chat-starting-hint">
+          <div ref={hintBox} className="kchat-hint" role="status" data-testid="chat-starting-hint">
             <span className="kspinner" aria-hidden />
             <span>{t('session.deviceStarting', { device: session?.deviceName ?? t('session.device') })}</span>
           </div>
