@@ -29,6 +29,21 @@ extension View {
     }
 }
 
+extension View {
+    /// A dictation transcript stays on its newest words while the text or its
+    /// viewport grows. On the composer glass (`iosComposerGlass()`) the offset
+    /// is not kept at the bottom while the viewport eases taller, so
+    /// `defaultScrollAnchor(.bottom)` alone left long dictation half-scrolled.
+    func iosTranscriptFollowsNewestWords(_ proxy: ScrollViewProxy, id: some Hashable) -> some View {
+        onScrollGeometryChange(for: CGSize.self) {
+            CGSize(width: $0.contentSize.height, height: $0.containerSize.height)
+        } action: { old, new in
+            guard new.width > old.width || new.height > old.height else { return }
+            proxy.scrollTo(id, anchor: .bottom)
+        }
+    }
+}
+
 /// The staged image's thumbnail (composer and dictation header), decoded once
 /// per attachment rather than on every composer update.
 enum IOSComposerImages {
