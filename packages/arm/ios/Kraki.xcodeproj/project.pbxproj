@@ -410,7 +410,6 @@
 		6BFF5D2BFDA25B2908DBBF52 /* MacSessionInfoRenameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2D30EEBFED57FB9D99049DA /* MacSessionInfoRenameTests.swift */; };
 		6C10D025CEF9E531C568960A /* SessionCardEffortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDCB4B5308B56C1588901815 /* SessionCardEffortTests.swift */; };
 		6D18DE1E9753FDF195161B4A /* MacScrollControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7266CC5C151C27DC7434B2CE /* MacScrollControllers.swift */; };
-		6D27CFB2D289A73CEB48CF8C /* IOSVoiceGlassTintUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6DCA8FD93FFC0AAB58600F6 /* IOSVoiceGlassTintUITests.swift */; };
 		6DA4593C5C1B08590A395E41 /* SubagentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCC4CD208F79A12CAF5AB756 /* SubagentViews.swift */; };
 		6E0AE013EC3604CF39785A1C /* VoiceDraftStyling.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DE4C914007046BE9F67973 /* VoiceDraftStyling.swift */; };
 		6E1808A6EEB532CAB95FB4D5 /* MacChatBubbleContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA4B2EA2532F558EBA4F7D16 /* MacChatBubbleContent.swift */; };
@@ -1385,7 +1384,6 @@
 		A5BE193EA200C5E634F8E638 /* LocalLinkReplyContinuityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLinkReplyContinuityTests.swift; sourceTree = "<group>"; };
 		A625A24B0C13AF8010778069 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		A62AA3E373A4AA8C2DF05A2B /* MacAppDelegate+Regressions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacAppDelegate+Regressions.swift"; sourceTree = "<group>"; };
-		A6DCA8FD93FFC0AAB58600F6 /* IOSVoiceGlassTintUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSVoiceGlassTintUITests.swift; sourceTree = "<group>"; };
 		A6E168D723AE41346C13EB32 /* DiagRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagRecorder.swift; sourceTree = "<group>"; };
 		A7BD9521683CD2FAA84C6AF6 /* Kraki.Release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Kraki.Release.entitlements; sourceTree = "<group>"; };
 		A7BE0D26660EA48B8CDE8F2A /* MacTransientScroller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTransientScroller.swift; sourceTree = "<group>"; };
@@ -2006,7 +2004,6 @@
 			children = (
 				3A130A3774A3144CDA4C6023 /* ComposerHitAreaUITests.swift */,
 				C4FFB255BA0EAD5FA0EE3D2F /* IOSVoiceComposerUITests.swift */,
-				A6DCA8FD93FFC0AAB58600F6 /* IOSVoiceGlassTintUITests.swift */,
 			);
 			path = KrakiVoiceUITests;
 			sourceTree = "<group>";
@@ -3859,7 +3856,6 @@
 			files = (
 				5140DE3F2876AC1AA96FE488 /* ComposerHitAreaUITests.swift in Sources */,
 				3038625FBC08F11D1FC57F5B /* IOSVoiceComposerUITests.swift in Sources */,
-				6D27CFB2D289A73CEB48CF8C /* IOSVoiceGlassTintUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

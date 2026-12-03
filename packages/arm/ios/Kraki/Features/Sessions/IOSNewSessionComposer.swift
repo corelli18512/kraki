@@ -60,7 +60,7 @@ struct IOSNewSessionComposer: View {
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: IOSComposerMetrics.height)
-            .background { IOSComposerGlassBackground() }
+            .iosComposerGlass()
             .contentShape(IOSComposerGlassBackground.shape)
             .animation(Self.expand, value: recording)
 
