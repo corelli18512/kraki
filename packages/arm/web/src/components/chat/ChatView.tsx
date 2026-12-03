@@ -423,7 +423,13 @@ export const ChatView = memo(function ChatView({ sessionId, topInset, onOpenArti
   }, []);
   useEffect(() => { measureUp(); }, [visibleRows, measureUp]);
 
-  const showUp = rows.length > 0 && (upTarget !== null || hiddenAbove > 0 || hasOlder);
+  // On a phone ↑ rests in ↓'s slot at the newest edge, right over a
+  // right-aligned user bubble (QA p13 F11). Like iPhone (#330): hidden there
+  // while the newest row is the user's own message (sent or waiting); there
+  // is nothing new to read yet.
+  const newestIsUser = rows.length > 0 && rowSide(rows[rows.length - 1]) === 'user';
+  const showUp = rows.length > 0 && !(narrow && atBottom && newestIsUser)
+    && (upTarget !== null || hiddenAbove > 0 || hasOlder);
   const goUp = async () => {
     if (navigation.current.active) return;
     const generation = ++navigation.current.generation;
