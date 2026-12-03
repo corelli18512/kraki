@@ -104,8 +104,7 @@ final class TentacleCLIManager {
     @ObservationIgnored private var launchdDomainStuck = false
     /// launchd's `last exit code` for the built-in job while it stays down
     /// (78: launchd could not start the helper at all), and when it was read.
-    @ObservationIgnored private var jobLastExitCode: Int?
-    @ObservationIgnored private var jobExitCheckedAt: Date?
+    @ObservationIgnored private var jobExitCheck: (at: Date, code: Int?)?
     @ObservationIgnored private var reRegisteredThisLaunch = false
     /// When the built-in job was last re-registered: the job gets time to
     /// come up after that before it counts as failed.
@@ -410,17 +409,10 @@ final class TentacleCLIManager {
                     if stuck { KLog.diag("[Tentacle] launchd domain is in on-demand-only mode; daemon cannot start") }
                 }
             }
-            // Why it is down, as launchd recorded it (read every 30 s).
-            if down > Self.helperNotOpenedGrace,
-               jobExitCheckedAt.map({ now.timeIntervalSince($0) >= 30 }) ?? true {
-                jobExitCheckedAt = now
-                jobLastExitCode = await registeredJobLastExitCode()
-            }
             notRunningVerdict = Self.registeredButNotRunningState(
-                down: down,
-                launchdDomainStuck: stuck,
+                down: down, launchdDomainStuck: stuck,
                 sinceReRegister: reRegisteredAt.map { now.timeIntervalSince($0) },
-                lastExitCode: jobLastExitCode
+                lastExitCode: await jobLastExitCode(down: down, now: now)
             )
         } else {
             // Running, or not registered to run: the next stretch down starts
@@ -429,8 +421,6 @@ final class TentacleCLIManager {
             notRunningSince = nil
             lastKickstartAt = nil
             launchdDomainStuck = false
-            jobLastExitCode = nil
-            jobExitCheckedAt = nil
         }
 
         if running, let pid {
@@ -583,14 +573,6 @@ final class TentacleCLIManager {
         guard let result = await runCapturing(binary: "/bin/launchctl", args: ["print", "gui/\(getuid())"]),
               result.exitCode == 0 else { return false }
         return Self.onDemandCount(fromLaunchctlPrint: result.stdout) > 0
-    }
-
-    /// `last exit code` launchd recorded for the built-in job, or nil.
-    private func registeredJobLastExitCode() async -> Int? {
-        guard let result = await runCapturing(
-            binary: "/bin/launchctl", args: ["print", "gui/\(getuid())/\(builtIn.label)"]
-        ), result.exitCode == 0 else { return nil }
-        return Self.lastExitCode(fromLaunchctlPrint: result.stdout)
     }
 
     /// The bundle-relative program launchd recorded for the built-in job
@@ -878,6 +860,21 @@ extension TentacleCLIManager {
     func goOfflineForQuit() async {
         quittingOffline = true
         await stopDaemon()
+    }
+
+    /// Why the registered job is down, as launchd recorded it: its `last
+    /// exit code` once it has been down `helperNotOpenedGrace`, read at most
+    /// every 30 s (each read spawns `launchctl print`).
+    private func jobLastExitCode(down: TimeInterval, now: Date) async -> Int? {
+        guard down > Self.helperNotOpenedGrace else { jobExitCheck = nil; return nil }
+        if let check = jobExitCheck, now.timeIntervalSince(check.at) < 30 { return check.code }
+        var code: Int?
+        if let result = await runCapturing(binary: "/bin/launchctl", args: ["print", "gui/\(getuid())/\(builtIn.label)"]),
+           result.exitCode == 0 {
+            code = Self.lastExitCode(fromLaunchctlPrint: result.stdout)
+        }
+        jobExitCheck = (now, code)
+        return code
     }
 
     /// Try Again after the built-in job failed to come up: repair the
