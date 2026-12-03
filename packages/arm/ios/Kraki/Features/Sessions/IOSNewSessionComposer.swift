@@ -60,7 +60,7 @@ struct IOSNewSessionComposer: View {
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: IOSComposerMetrics.height)
-            .background { IOSComposerGlassBackground() }
+            .iosComposerGlass()
             .contentShape(IOSComposerGlassBackground.shape)
             .animation(Self.expand, value: recording)
 
@@ -154,16 +154,20 @@ struct IOSNewSessionComposer: View {
     }
 
     private var transcript: some View {
-        ScrollView {
-            IOSVoiceLiveTranscript(preview: voice.preview, state: controller.state)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 4)
+        ScrollViewReader { proxy in
+            ScrollView {
+                IOSVoiceLiveTranscript(preview: voice.preview, state: controller.state)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+                    .id("transcript")
+            }
+            .frame(maxHeight: Self.transcriptMaxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            .defaultScrollAnchor(.bottom)
+            .iosTranscriptFollowsNewestWords(proxy, id: "transcript")
         }
-        .frame(maxHeight: Self.transcriptMaxHeight)
-        .fixedSize(horizontal: false, vertical: true)
-        .defaultScrollAnchor(.bottom)
     }
 
     private func startVoice() {
