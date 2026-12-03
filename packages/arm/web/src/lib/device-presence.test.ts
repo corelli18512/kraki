@@ -59,4 +59,45 @@ describe('devicePresence', () => {
     expect(devicePresence(useStore.getState(), 'pc')).toBe('starting');
     expect(devicePresence(useStore.getState(), 'box')).toBe('offline');
   });
+
+  // QA p13 F4: with the phone itself offline, its computer stayed green.
+  it('is unknown while this app\'s own connection is down, until the next auth_ok', () => {
+    const store = () => useStore.getState();
+    store().setStatus('connected');
+    store().setDevices([
+      { id: 'box', name: 'Build Box', role: 'tentacle', online: true },
+      { id: 'old', name: 'Old Mac', role: 'tentacle', online: false },
+    ]);
+    store().setDeviceGreeted('box');
+    expect(devicePresence(store(), 'box')).toBe('online');
+    expect(devicePresence(store(), 'old')).toBe('offline');
+
+    store().setStatus('connecting');
+    expect(devicePresence(store(), 'box')).toBe('unknown');
+    expect(devicePresence(store(), 'old')).toBe('unknown');
+    store().setStatus('disconnected');
+    expect(devicePresence(store(), 'box')).toBe('unknown');
+
+    // Reconnected: auth_ok sets connected, then its device list.
+    store().setStatus('connected');
+    store().setDevices([{ id: 'box', name: 'Build Box', role: 'tentacle', online: true }, { id: 'old', name: 'Old Mac', role: 'tentacle', online: false }]);
+    expect(devicePresence(store(), 'box')).toBe('awaitingGreeting');
+    expect(devicePresence(store(), 'old')).toBe('offline');
+  });
+
+  it('a computer on the local link stays known while the relay connection is down', () => {
+    const store = () => useStore.getState();
+    store().setStatus('connected');
+    store().setDevices([
+      { id: 'pc', name: 'This PC', role: 'tentacle', online: true },
+      { id: 'box', name: 'Build Box', role: 'tentacle', online: true },
+    ]);
+    store().setDeviceGreeted('pc');
+    store().setDeviceLinked('pc', true);
+    store().setStatus('connecting');
+    expect(devicePresence(store(), 'pc')).toBe('online');
+    expect(devicePresence(store(), 'box')).toBe('unknown');
+    store().setDeviceLinked('pc', false);
+    expect(devicePresence(store(), 'pc')).toBe('unknown');
+  });
 });

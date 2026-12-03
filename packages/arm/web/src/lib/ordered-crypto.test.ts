@@ -62,3 +62,17 @@ describe('OrderedCrypto private completion ownership', () => {
     expect(delivered.mock.calls).toEqual([[null], ['once'], ['successor']]);
   });
 });
+
+describe('OrderedCrypto failed delivery', () => {
+  it('reports the value whose consumer threw, then still delivers its successor', async () => {
+    const failed = vi.fn(), delivered: string[] = [];
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const queue = new OrderedCrypto(failed);
+    queue.run('peer', async () => 'first', () => { throw new Error('consumer threw'); });
+    queue.run('peer', async () => 'second', (value) => delivered.push(value!));
+    await flush();
+    expect(failed).toHaveBeenCalledExactlyOnceWith('first', expect.any(Error));
+    expect(delivered).toEqual(['second']);
+    consoleError.mockRestore();
+  });
+});

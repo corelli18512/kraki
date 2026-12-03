@@ -84,6 +84,7 @@ const initialState = {
   pendingGreetingIds: new Set<string>(),
   thisPCStartingId: null,
   thisPCOfflineByUserId: null,
+  linkedDeviceIds: new Set<string>(),
   messages: new Map<string, ChatMessage[]>(),
   cards: new Map<string, SessionCard>(),
   cardHoldUntil: new Map<string, number>(),
@@ -290,7 +291,9 @@ function forgetDeviceSessions(get: () => Store, set: (partial: Partial<Store>) =
 export const useStore = create<Store>()(persist((set, get) => ({
   ...initialState,
 
-  setStatus: (status) => set({ status }),
+  // This app's own connection down: what the device list says about other
+  // computers is stale until the next auth_ok (QA p13 F4).
+  setStatus: (status) => set(status === 'connected' ? { status } : { status, presenceKnown: false }),
 
   setAuth: (deviceId) => set({ deviceId }),
 
@@ -465,6 +468,14 @@ export const useStore = create<Store>()(persist((set, get) => ({
 
   setThisPCOfflineByUserId: (deviceId) =>
     set((state) => (state.thisPCOfflineByUserId === deviceId ? state : { thisPCOfflineByUserId: deviceId })),
+
+  setDeviceLinked: (deviceId, linked) =>
+    set((state) => {
+      if (state.linkedDeviceIds.has(deviceId) === linked) return state;
+      const linkedDeviceIds = new Set(state.linkedDeviceIds);
+      if (linked) linkedDeviceIds.add(deviceId); else linkedDeviceIds.delete(deviceId);
+      return { linkedDeviceIds };
+    }),
 
   appendMessage: (sessionId, message) => {
     // pending_input is optimistic, transient UI — never persist it.

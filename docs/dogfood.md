@@ -141,14 +141,13 @@ gh workflow run prerelease.yml --ref main -f component=auto
 | `kraki update`, startup hint, phone/remote update (`fetchLatestVersion`) | Asks GitHub's `releases/latest` first. Only formal CLI tags take "latest" (`release.yml`), and a prerelease never does. Falls back to a page of 100 releases, skipping prereleases and tags that do not start with `v`. CLIs up to 0.38.11 read 20 releases; only two dogfood entries ever exist. |
 | `install.sh` | `releases/latest`, unless `KRAKI_CHANNEL=dogfood` or `KRAKI_VERSION` is set |
 | `install.ps1` | skips prereleases, unless `KRAKI_CHANNEL=dogfood` or `KRAKI_VERSION` is set |
-| Web "Download for Mac" (`pickMacDmg`) | skips prereleases and tags that do not start with `mac-v` |
+| Web "Download Kraki for Mac" | links `https://kraki.chat/download/mac`, the site's route to the newest formal `mac-v` DMG (as the site, README and docs) |
 | Kraki for Mac (Sparkle) | the app reads the production appcast on `mac-updates`, written only for `mac-v*` releases. Only a Mac switched to Dogfood in Settings (shown to internal accounts) reads the dogfood feed |
 | npm | dogfood builds are never published to npm |
 | Windows | out of scope: no Windows dogfood build, and `install.ps1` skips prereleases |
 
 Tests:
 - `packages/tentacle/src/__tests__/update.test.ts`
-- `packages/arm/web/src/lib/macDownload.test.ts`
 - `packages/tentacle/src/__tests__/installer-contract.test.ts`
 - `scripts/e2e/windows-installer.test.ps1`
 - `scripts/release/prerelease.test.mjs`

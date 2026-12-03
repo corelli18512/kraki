@@ -1315,7 +1315,8 @@
   gap: 6px;
   margin: 0 auto 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  /* A pill on one line; a rounded box when the note wraps on a phone. */
+  border-radius: 12px;
   background: rgba(232, 236, 237, 0.8);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -1323,7 +1324,8 @@
   font: 400 12px/16px var(--k-font);
 }
 .dark .kchat-hint { background: rgba(33, 36, 49, 0.8); }
-.kchat-hint span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The whole note, never "…will be sent…" cut off (QA p13 F11, Pixel 7). */
+.kchat-hint span:last-child { min-width: 0; overflow-wrap: anywhere; text-align: center; }
 .kchat-hint .kspinner { width: 10px; height: 10px; flex: none; border-width: 1.5px; }
 
 /* A new bubble enters from its side (user: right, agent: left), once. */
