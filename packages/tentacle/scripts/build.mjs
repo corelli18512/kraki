@@ -34,6 +34,8 @@ if (process.platform === 'win32') {
 }
 
 cpSync(join(packageRoot, 'src', 'banner-data.json'), join(distDir, 'banner-data.json'));
+// The npm "bin": checks the Node version, then imports cli.js (see the file).
+cpSync(join(packageRoot, 'src', 'kraki.cjs'), join(distDir, 'kraki.cjs'));
 writeBuildInfo(join(distDir, 'build-info.json'), createBuildInfo({
   component: 'cli', version: JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')).version,
   cwd: packageRoot,

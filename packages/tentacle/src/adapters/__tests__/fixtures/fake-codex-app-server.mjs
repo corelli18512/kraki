@@ -3,7 +3,9 @@
 // copied from codex-cli 0.157.1 captures. Behaviour is chosen by keywords in
 // the user's turn text. Every client→server message is appended to
 // $FAKE_CODEX_LOG (JSONL) so tests can assert what the adapter sent.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const LOG = process.env.FAKE_CODEX_LOG;
@@ -28,6 +30,15 @@ function ask(method, params) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const thread = (id, extra = {}) => ({ id, sessionId: id, preview: '', status: { type: 'idle' }, path: `/tmp/fake/${id}.jsonl`, ...extra });
+
+// Like Codex: the top-level `model` / `model_provider` of
+// $CODEX_HOME/config.toml (default ~/.codex), else none.
+function configToml() {
+  const file = join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'config.toml');
+  const text = existsSync(file) ? readFileSync(file, 'utf8').split(/^\[/m)[0] : '';
+  const key = (name) => text.match(new RegExp(`^${name}\\s*=\\s*"([^"]*)"`, 'm'))?.[1] ?? null;
+  return { model: key('model'), model_provider: key('model_provider') };
+}
 
 const rl = createInterface({ input: process.stdin });
 rl.on('line', (line) => {
@@ -64,11 +75,14 @@ async function handle({ id, method, params }) {
           defaultReasoningEffort: 'high' },
         { id: 'secret-internal', model: 'secret-internal', displayName: 'Hidden', hidden: true, supportedReasoningEfforts: [] },
       ] } });
+    case 'config/read':
+      return send({ id, result: { config: configToml(), origins: {}, layers: null } });
     case 'thread/start': {
       const tid = uid('thread');
       threads.set(tid, {});
       notify('thread/started', { thread: thread(tid) });
-      return send({ id, result: { thread: thread(tid), model: params.model ?? 'gpt-6-astra', modelProvider: 'openai' } });
+      const config = configToml();
+      return send({ id, result: { thread: thread(tid), model: params.model ?? config.model ?? 'gpt-6-astra', modelProvider: config.model_provider ?? 'openai' } });
     }
     case 'thread/resume':
       threads.set(params.threadId, {});

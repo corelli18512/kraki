@@ -17,9 +17,15 @@ export interface BuiltInState {
   relayState: string | null;
   cliDaemon: boolean;
   cliLogin: boolean;
+  /** How the built-in Kraki signs in (config.json `authMethod`). Absent in
+   *  older shells. */
+  authMethod?: string | null;
   /** The shell is bringing the service online / taking it offline (tray
    *  "going online…"). Absent in older shells. */
   transition?: 'starting' | 'stopping' | null;
+  /** The user took this PC offline (tray or Settings): it stays offline
+   *  until they bring it online. Absent in older shells. */
+  offlineByUser?: boolean;
 }
 
 export type AgentCheckEvent =
@@ -36,6 +42,14 @@ export type SetupEvent =
   | { event: 'done'; username: string; deviceName: string; relay: string }
   | { event: 'error'; code: string; message: string };
 
+/** The built-in Kraki's sign-in. `method` (absent in older shells: GitHub)
+ *  says how `token` is sent: a GitHub token, or a relay's API key. */
+export interface DesktopCredentials {
+  relay: string;
+  token: string | null;
+  method?: 'github_token' | 'apikey' | 'open';
+}
+
 /** The Kraki built into the desktop app (Windows), like Kraki for Mac's. */
 export interface BuiltInBridge {
   state: () => Promise<BuiltInState>;
@@ -49,8 +63,9 @@ export interface BuiltInBridge {
   disable: (opts?: { keepOwnership?: boolean }) => Promise<{ ok: boolean; error?: string }>;
   externalPresence?: (action: 'start' | 'stop' | 'restart') => Promise<{ ok: boolean; error?: string }>;
   restart: () => Promise<{ ok: boolean; error?: string }>;
-  /** The relay + GitHub token the app signs in with (same account). */
-  credentials: () => { relay: string; token: string | null } | null;
+  /** The relay + token the app signs in with (the built-in Kraki's own, so
+   *  the same account). */
+  credentials: () => DesktopCredentials | null;
   openLogs: () => void;
   logsPath?: () => Promise<string>;
   showLogsInExplorer?: () => void;
@@ -174,12 +189,21 @@ let refusedDesktopToken: string | null = null;
  * the app out or the relay refused its token (then setup asks to sign in
  * again, like Kraki for Mac).
  */
-export function desktopCredentials(): { relay: string; token: string | null } | null {
+export function desktopCredentials(): DesktopCredentials | null {
   if (!desktop?.builtIn) return null;
   if (localStorage.getItem(SIGNED_OUT_KEY) === '1') return null;
   const creds = desktop.builtIn.credentials();
   if (creds?.token && creds.token === refusedDesktopToken) return null;
   return creds;
+}
+
+/** The auth payload for the built-in Kraki's `token`: an API key when that
+ *  is how the built-in Kraki signs in, otherwise its GitHub token. */
+export function desktopTokenAuth(token: string): { method: 'apikey'; key: string } | { method: 'github_token'; token: string } {
+  const creds = desktop?.builtIn?.credentials();
+  return creds?.method === 'apikey' && creds.token === token
+    ? { method: 'apikey', key: token }
+    : { method: 'github_token', token };
 }
 
 export function setDesktopCredentialsRefused(token: string | null): void {

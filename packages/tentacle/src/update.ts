@@ -18,7 +18,7 @@ import { pipeline } from 'node:stream/promises';
 import { createHash } from 'node:crypto';
 import { isSea } from 'node:sea';
 import chalk from 'chalk';
-import { ora } from './spinner.js';
+import { holdInterrupts, ora } from './spinner.js';
 import { getConfigDir, getKrakiHome } from './config.js';
 import { probeFda, registerKrakiAppBundle, unregisterAppBundlePath, cleanupStaleBundleEntries } from './checks.js';
 
@@ -523,12 +523,22 @@ export async function performUpdate(currentVersion: string): Promise<void> {
     }
   }
 
+  // From stopping the daemon until it runs again, Ctrl-C must not leave this
+  // computer offline: it is held, the update finishes (or fails and starts
+  // the old daemon again), then the CLI exits 130.
+  const releaseInterrupts = holdInterrupts(() => {
+    const notice = 'Finishing the update first; Kraki stops when the daemon runs again…';
+    if (spinner.isSpinning) spinner.text = notice;
+    else console.log(chalk.dim(`  ${notice}`));
+  });
+
   if (daemonWasRunning) {
     spinner.text = `Stopping daemon before update…`;
     try {
       await stopDaemonForUpdate({ isDaemonRunning, stopDaemon });
     } catch (err) {
       spinner.fail((err as Error).message);
+      releaseInterrupts();
       throw err;
     }
   }
@@ -591,6 +601,8 @@ export async function performUpdate(currentVersion: string): Promise<void> {
     }
     spinner.fail(`Update failed: ${(err as Error).message}`);
     throw err;
+  } finally {
+    releaseInterrupts();
   }
 }
 
