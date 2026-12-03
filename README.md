@@ -59,7 +59,7 @@ curl -fsSL https://app.kraki.chat/install.sh | bash
 # Windows (PowerShell)
 irm https://app.kraki.chat/install.ps1 | iex
 
-# or with npm
+# or with npm (needs Node.js 22.13+ or 20.19+; Ubuntu's and Debian's own Node 18 is too old)
 npm i -g @kraki/tentacle
 kraki
 ```
