@@ -159,6 +159,13 @@ final class ChatPerfListVC: UIViewController, UICollectionViewDataSource, UIColl
             guard let self, let id = self.seqToTurnId[seq] else { return 0 }
             return self.sizer.cached(id) ?? 0
         }
+        // The px cap trims the window's far edge. That edge is not far when the
+        // reader sits at it (the top of what is loaded while a reply arrives):
+        // what is on screen, plus a viewport each way, stays (Mac parity).
+        store.retainedSeqRange = { [weak self] sid in
+            guard let self, sid == self.sessionId else { return nil }
+            return self.retainedSeqRange()
+        }
         // Materialise the seq window from DB (idempotent), then snapshot it.
         _ = appState.messageProvider?.openSession(sessionId)
         refreshSpineSnapshot()
