@@ -78,6 +78,13 @@ struct AboutPane: View {
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(Color.krakiPrimary)
 
+            HStack(spacing: 16) {
+                if let url = LegalPage.privacyPolicy.url() { Link("Privacy Policy", destination: url) }
+                if let url = LegalPage.termsOfService.url() { Link("Terms of Service", destination: url) }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Color.krakiPrimary)
+
             Spacer()
 
             Text(verbatim: "© 2026 Kraki")
