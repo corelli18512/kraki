@@ -92,6 +92,11 @@ export interface AppState {
    *  going online (`lib/this-pc-presence`): its sessions read "starting", not
    *  offline. Always null in a browser. Not persisted. */
   thisPCStartingId: string | null;
+  /** Kraki for Windows: this PC's own computer while the user has taken it
+   *  offline (tray or Settings): the composer offers to bring it online
+   *  instead of "open Kraki on a computer". Always null in a browser. Not
+   *  persisted. */
+  thisPCOfflineByUserId: string | null;
   messages: Map<string, ChatMessage[]>;
   cards: Map<string, SessionCard>;
   /** Subscription cards stay hidden until local history reaches this spine seq. */
@@ -195,6 +200,7 @@ export interface AppActions {
   /** Its `device_greeting` arrived: no longer amber. */
   setDeviceGreeted: (deviceId: string) => void;
   setThisPCStartingId: (deviceId: string | null) => void;
+  setThisPCOfflineByUserId: (deviceId: string | null) => void;
   appendMessage: (sessionId: string, message: ChatMessage) => void;
   applyCardMessage: (sessionId: string, content: string, reset?: boolean) => void;
   setCardAction: (sessionId: string, action: CardActionState | null) => void;

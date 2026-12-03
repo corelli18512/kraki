@@ -83,6 +83,7 @@ const initialState = {
   presenceKnown: false,
   pendingGreetingIds: new Set<string>(),
   thisPCStartingId: null,
+  thisPCOfflineByUserId: null,
   messages: new Map<string, ChatMessage[]>(),
   cards: new Map<string, SessionCard>(),
   cardHoldUntil: new Map<string, number>(),
@@ -461,6 +462,9 @@ export const useStore = create<Store>()(persist((set, get) => ({
 
   setThisPCStartingId: (deviceId) =>
     set((state) => (state.thisPCStartingId === deviceId ? state : { thisPCStartingId: deviceId })),
+
+  setThisPCOfflineByUserId: (deviceId) =>
+    set((state) => (state.thisPCOfflineByUserId === deviceId ? state : { thisPCOfflineByUserId: deviceId })),
 
   appendMessage: (sessionId, message) => {
     // pending_input is optimistic, transient UI — never persist it.

@@ -1,0 +1,10 @@
+# A Codex config with its own provider and model (QA p4 F2: a LAN Ollama;
+# relays in China are set up the same way). Codex's model/list still returns
+# OpenAI's catalogue for it.
+model = "gpt-oss:20b"
+model_provider = "lanollama"
+
+[model_providers.lanollama]
+name = "LAN Ollama"
+base_url = "http://host.lima.internal:11434/v1"
+wire_api = "responses"

@@ -261,6 +261,10 @@ export class KrakiWSClient {
     getStore().setStatus('connecting');
     this.endConnectionScope();
     this.transport.redirectToRelay(creds.relay);
+    // Its disconnect() said "disconnected" and connect() says "connecting"
+    // only for a stored device: without this a first sign-in (or Try Again
+    // on "Still connecting") showed the failed-connection dialog.
+    if (getStore().status === 'disconnected') getStore().setStatus('connecting');
     return true;
   }
 
