@@ -154,6 +154,7 @@
   },
   "about": {
     "privacy": "隐私政策",
+    "terms": "服务条款",
     "backgroundService": "后台服务",
     "relay": "中继服务器",
     "deviceId": "设备 ID",

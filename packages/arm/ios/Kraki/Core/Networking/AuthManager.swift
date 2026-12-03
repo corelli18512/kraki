@@ -107,6 +107,7 @@ final class AuthManager {
     /// defaults, no Keychain deletion).
     var debugIsolatedIdentity = false
     func debugSetStoredDeviceId(_ id: String?) { storedDeviceId = id; appState?.hasStoredCredentials = id != nil }
+    private var isolatedAccountUserId: String?
     #endif
 
     /// Every reconnect uses open auth with an ephemeral relay identity. This
@@ -483,6 +484,8 @@ final class AuthManager {
         KrakiDiag.phase("authenticated")
         #endif
 
+        if let userId = user?.id, !usesEphemeralOpenAuth { adoptAccount(userId) }
+
         // Notify AppState (populates stores, triggers queue drain, etc.)
         appState.onAuthenticated(
             deviceId: deviceId,
@@ -651,6 +654,7 @@ final class AuthManager {
         tokenSignInRegisteredStoredIdentity = false
         registeredCLISignIn = nil
         #endif
+        accountUserId = nil
         #if DEBUG
         if debugIsolatedIdentity { appState?.hasStoredCredentials = false; return }
         #endif
@@ -1138,3 +1142,42 @@ private final class OAuthPresentationContextProvider: NSObject, ASWebAuthenticat
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { anchor }
 }
 #endif
+
+// MARK: - Account Ownership
+
+extension AuthManager {
+    /// The account this device's local data (sessions, drafts, cached
+    /// conversations, unsent messages) belongs to: the user of the last
+    /// `auth_ok`. Forgotten with the stored credentials.
+    private static let accountUserIdKey = "kraki.accountUserId"
+    private var accountUserId: String? {
+        get {
+            #if DEBUG
+            if debugIsolatedIdentity { return isolatedAccountUserId }
+            #endif
+            return Self.sharedDefaults.string(forKey: Self.accountUserIdKey)
+        }
+        set {
+            #if DEBUG
+            if debugIsolatedIdentity { isolatedAccountUserId = newValue; return }
+            #endif
+            if let newValue {
+                Self.sharedDefaults.set(newValue, forKey: Self.accountUserIdKey)
+            } else {
+                Self.sharedDefaults.removeObject(forKey: Self.accountUserIdKey)
+            }
+        }
+    }
+
+    /// On `auth_ok`: another account signed in on this device (a Mac whose
+    /// local Kraki now signs in as someone else, after this device was
+    /// removed from its account): the previous account's data goes before
+    /// the new one's arrives (QA p12 F1). The new sign-in's credentials stay.
+    private func adoptAccount(_ userId: String) {
+        if let owner = accountUserId, owner != userId {
+            KLog.diag("auth: another account signed in on this device, clearing the previous account's data")
+            appState?.clearPreviousAccountData()
+        }
+        accountUserId = userId
+    }
+}

@@ -11,6 +11,7 @@ import SwiftUI
 struct LoginView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showPairing = false
 
@@ -55,6 +56,12 @@ struct LoginView: View {
         .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
         .task { await runIntroAnimations() }
+        // After logging out or deleting the account the relay's sign-in
+        // options are gone: ask again so GitHub sign-in comes back.
+        .onAppear { appState.requestSignInOptionsIfNeeded() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { appState.requestSignInOptionsIfNeeded() }
+        }
         .fullScreenCover(isPresented: $showPairing) {
             // Same dark look as the welcome screen it opens from (the camera
             // page used to flash a white, system-light screen).

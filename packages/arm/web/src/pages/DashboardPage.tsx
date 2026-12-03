@@ -16,6 +16,7 @@ import { useSessionListLoading } from '../hooks/useSessionListLoading';
 import { MAC_RELEASES_PAGE, isMacBrowser, resolveMacDmgUrl } from '../lib/macDownload';
 import { isOfficialRelay } from '../lib/pairing-link';
 import { SettingsAlert } from '../components/layout/SettingsControls';
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL, legalPageUrl } from '../lib/legal-pages';
 
 /** GitHub mark SVG for the sign-in button */
 function GitHubMark({ className }: { className?: string }) {
@@ -151,10 +152,16 @@ export function DashboardPage() {
           {wsClient.url}
         </p>
 
-        <a href="https://app.kraki.chat/privacy/" target="_blank" rel="noreferrer"
-          className="mt-4 text-xs text-text-muted underline underline-offset-2 hover:text-text-primary">
-          {t('dashboard.privacy')}
-        </a>
+        <p className="mt-4 flex gap-4 text-xs">
+          <a href={legalPageUrl(PRIVACY_POLICY_URL)} target="_blank" rel="noreferrer"
+            className="text-text-muted underline underline-offset-2 hover:text-text-primary">
+            {t('dashboard.privacy')}
+          </a>
+          <a href={legalPageUrl(TERMS_OF_SERVICE_URL)} target="_blank" rel="noreferrer"
+            className="text-text-muted underline underline-offset-2 hover:text-text-primary">
+            {t('dashboard.terms')}
+          </a>
+        </p>
 
         {onMac && (
           <a

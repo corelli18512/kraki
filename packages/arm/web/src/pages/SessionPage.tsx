@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
 import { markNotificationEntry } from '../lib/chat/unread-entry';
-import { sessionDisplayTitle } from '../lib/session-status';
+import { sessionAgentOf, sessionDisplayTitle } from '../lib/session-status';
 import { useParams, useNavigate, useLocation } from 'react-router';
 import { diag } from '../lib/diag';
 import { useStore } from '../hooks/useStore';
@@ -61,8 +61,7 @@ export function SessionPage() {
   const [selectedArtifactExpanded, setSelectedArtifactExpanded] = useState(false);
   const sessionUsage = useStore((s) => sessionId ? s.sessionUsage.get(sessionId) : undefined);
   const deviceAgentsList = useStore((s) => session ? s.deviceAgents.get(session.deviceId) : undefined);
-  // Find the agent matching this session, or flatten all agents' models
-  const deviceAgent = deviceAgentsList?.find(a => a.id === session?.agent) ?? deviceAgentsList?.[0];
+  const deviceAgent = sessionAgentOf(deviceAgentsList, session?.agent);
   const deviceModels = deviceAgent?.models;
   const deviceModelDetails = deviceAgent?.modelDetails;
 
