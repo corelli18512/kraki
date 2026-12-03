@@ -187,10 +187,10 @@ export class ClaudeAdapter extends AgentAdapter {
    *  files count; without it, user + managed only. Not covered: an admin
    *  `policyHelper` (the SDK resolver does not run it). Undefined = the
    *  account default. */
-  private async userConfiguredModel(cwd?: string): Promise<string | undefined> {
+  private async userConfiguredModel(cwd?: string, sdk?: typeof import('@anthropic-ai/claude-agent-sdk')): Promise<string | undefined> {
     let settings: ClaudeModelSettings;
     try {
-      const { resolveSettings } = await import('@anthropic-ai/claude-agent-sdk');
+      const { resolveSettings } = sdk ?? await import('@anthropic-ai/claude-agent-sdk');
       settings = (await resolveSettings(cwd ? { cwd } : { settingSources: ['user'] })).effective as ClaudeModelSettings;
     } catch (err) {
       logger.debug({ err: (err as Error).message }, 'Claude settings cascade unavailable; reading user settings.json only');
@@ -344,7 +344,7 @@ export class ClaudeAdapter extends AgentAdapter {
         // The first entry is what this user's Claude Code runs without
         // `--model` (the apps preselect it). It shows the user's configured
         // model and Kraki passes no model for it (see sdkModel).
-        const configured = await this.userConfiguredModel();
+        const configured = await this.userConfiguredModel(undefined, sdk);
         const defaultEntry = models.find((m) => m.value === 'default')
           ?? (configured ? { value: 'default', displayName: 'Default', description: '' } as (typeof models)[number] : undefined);
         const ordered = [...(defaultEntry ? [defaultEntry] : []), ...models.filter((m) => m.value !== 'default')];
