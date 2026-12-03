@@ -174,7 +174,9 @@ struct MacEntryGateView: View {
     @ViewBuilder
     private var signedOutActions: some View {
         if usesBuiltInSetup {
-            BuiltInSetupView(onFinished: onRetry)
+            BuiltInSetupView(onFinished: onRetry,
+                             isCheckingCredentials: isCheckingCredentials,
+                             loginCheckFailed: loginCheckFailed)
                 .padding(.horizontal, 22)
                 .padding(.vertical, 16)
                 .background(Color.surfaceSecondary.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

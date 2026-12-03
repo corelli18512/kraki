@@ -102,6 +102,9 @@ final class TentacleCLIManager {
     @ObservationIgnored private var lastKickstartAt: Date?
     @ObservationIgnored private var onDemandCheckedAt: Date?
     @ObservationIgnored private var launchdDomainStuck = false
+    /// launchd's `last exit code` for the built-in job while it stays down
+    /// (78: launchd could not start the helper at all), and when it was read.
+    @ObservationIgnored private var jobExitCheck: (at: Date, code: Int?)?
     @ObservationIgnored private var reRegisteredThisLaunch = false
     /// When the built-in job was last re-registered: the job gets time to
     /// come up after that before it counts as failed.
@@ -407,9 +410,9 @@ final class TentacleCLIManager {
                 }
             }
             notRunningVerdict = Self.registeredButNotRunningState(
-                down: down,
-                launchdDomainStuck: stuck,
-                sinceReRegister: reRegisteredAt.map { now.timeIntervalSince($0) }
+                down: down, launchdDomainStuck: stuck, sinceReRegister: reRegisteredAt.map { now.timeIntervalSince($0) },
+                lastExitCode: await jobLastExitCode(down: down, now: now),
+                daemonRanWhileDown: daemonRan(within: down, now: now)
             )
         } else {
             // Running, or not registered to run: the next stretch down starts
@@ -756,6 +759,17 @@ extension TentacleCLIManager {
         return 0
     }
 
+    /// `last exit code = 78: EX_CONFIG` → 78.
+    nonisolated static func lastExitCode(fromLaunchctlPrint output: String) -> Int? {
+        for line in output.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("last exit code = ") else { continue }
+            let value = trimmed.dropFirst("last exit code = ".count).prefix { $0.isNumber || $0 == "-" }
+            return Int(value)
+        }
+        return nil
+    }
+
     nonisolated static func programIdentifier(fromLaunchctlPrint output: String) -> String? {
         for line in output.split(separator: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -780,6 +794,21 @@ extension TentacleCLIManager {
 
     nonisolated static let helperDidNotStartMessage =
         String(localized: "Kraki didn't start on this Mac. Try again, or open the logs to see why.")
+
+    /// launchd cannot start the helper at all (exit 78, EX_CONFIG), also
+    /// after a re-register: macOS lost track of the app the background item
+    /// belongs to (f2: "The specified path is not a bundle", Login Items
+    /// listing it as "kraki" from an unidentified developer). Only a restart
+    /// cleared it; nothing ran, so there are no logs to show.
+    nonisolated static let helperNotOpenedMessage =
+        String(localized: "macOS can't open Kraki's background item right now, so this Mac can't go online. Restart your Mac to fix this; Kraki goes online by itself after the restart. Until then, Login Items may list it as \"kraki\" from an unidentified developer.")
+
+    /// launchd's exit code when it cannot start the job's program.
+    nonisolated static let launchdSpawnFailedExitCode = 78
+
+    /// Down this long with launchd's spawn failure (and past the re-register
+    /// grace) is reported as `helperNotOpenedMessage`.
+    nonisolated static let helperNotOpenedGrace: TimeInterval = 45
 
     /// One `kraki status --json` poll failed or timed out; the next poll
     /// usually succeeds.
@@ -810,11 +839,46 @@ extension TentacleCLIManager {
     /// (it was shown as a plain "offline" forever, e.g. launchd "spawn
     /// failed" exit 78 after the app was renamed or moved).
     nonisolated static func registeredButNotRunningState(
-        down: TimeInterval, launchdDomainStuck: Bool, sinceReRegister: TimeInterval?
+        down: TimeInterval, launchdDomainStuck: Bool, sinceReRegister: TimeInterval?, lastExitCode: Int? = nil,
+        daemonRanWhileDown: Bool = false
     ) -> DaemonState {
         if launchdDomainStuck, down > launchdStuckGrace { return .error(launchdStuckMessage) }
-        guard down > builtInStartGrace, (sinceReRegister ?? .infinity) > reRegisterGrace else { return .stopped }
+        let pastReRegister = (sinceReRegister ?? .infinity) > reRegisterGrace
+        // The worker exits 78 itself too (no config, this Mac removed from
+        // the account): then it ran and logged why, and a restart won't help.
+        if lastExitCode == launchdSpawnFailedExitCode, !daemonRanWhileDown, down > helperNotOpenedGrace, pastReRegister {
+            return .error(helperNotOpenedMessage)
+        }
+        guard down > builtInStartGrace, pastReRegister else { return .stopped }
         return .error(helperDidNotStartMessage)
+    }
+
+    /// Restarting the Mac is the next step (the couldn't-start card offers it).
+    nonisolated static func restartFixes(_ message: String) -> Bool {
+        message == launchdStuckMessage || message == helperNotOpenedMessage
+    }
+
+    /// Signed in from Terminal while setup showed Sign in (f2 #3): start this
+    /// Mac's Kraki, unless that sign-in came with its own daemon. Install
+    /// state is otherwise only read at launch: a separately installed CLI
+    /// whose `kraki setup` installed its daemon now makes setup ask which one
+    /// should run Kraki. And a daemon that already runs (the CLI's, which
+    /// `startBuiltIn` would not take for the app's own) gets no second one
+    /// beside it under the same device id.
+    func startDaemonAfterTerminalSignIn() async {
+        await refreshInstallState()
+        await refreshDaemonState()
+        guard Self.startsAfterTerminalSignIn(ownerChoicePending: ownerChoicePending, daemonState: daemonState) else {
+            KLog.diag("[Tentacle] signed in from Terminal; not starting: owner choice \(ownerChoicePending), daemon \(daemonState)")
+            return
+        }
+        await startDaemon()
+    }
+
+    nonisolated static func startsAfterTerminalSignIn(ownerChoicePending: Bool, daemonState: DaemonState) -> Bool {
+        guard !ownerChoicePending else { return false }
+        if case .running = daemonState { return false }
+        return true
     }
 
     /// Quit Kraki and go offline: stop the daemon and never start it again
@@ -822,6 +886,32 @@ extension TentacleCLIManager {
     func goOfflineForQuit() async {
         quittingOffline = true
         await stopDaemon()
+    }
+
+    /// Why the registered job is down, as launchd recorded it: its `last
+    /// exit code` once it has been down `helperNotOpenedGrace`, read at most
+    /// every 30 s (each read spawns `launchctl print`).
+    private func jobLastExitCode(down: TimeInterval, now: Date) async -> Int? {
+        guard down > Self.helperNotOpenedGrace else { jobExitCheck = nil; return nil }
+        if let check = jobExitCheck, now.timeIntervalSince(check.at) < 30 { return check.code }
+        var code: Int?
+        if let result = await runCapturing(binary: "/bin/launchctl", args: ["print", "gui/\(getuid())/\(builtIn.label)"]),
+           result.exitCode == 0 {
+            code = Self.lastExitCode(fromLaunchctlPrint: result.stdout)
+        }
+        jobExitCheck = (now, code)
+        return code
+    }
+
+    /// The helper itself ran while the job was down: the worker writes its
+    /// run record (`daemon-run.json`) at every start, and launchd restarts a
+    /// worker that exits every `ThrottleInterval` (10 s).
+    private func daemonRan(within down: TimeInterval, now: Date) -> Bool {
+        guard down > Self.helperNotOpenedGrace else { return false }
+        let record = builtIn.krakiHome.appendingPathComponent("daemon-run.json").path
+        guard let written = (try? FileManager.default.attributesOfItem(atPath: record))?[.modificationDate] as? Date
+        else { return false }
+        return now.timeIntervalSince(written) <= down
     }
 
     /// Try Again after the built-in job failed to come up: repair the
