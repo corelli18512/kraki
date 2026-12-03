@@ -29,7 +29,7 @@ final class ChatScrollJumpRegressionTests: XCTestCase {
         try await super.tearDown()
     }
 
-    struct Fx { let vc: ChatPerfListVC; let cv: UICollectionView; let app: AppState }
+    struct Fx { let vc: ChatPerfListVC; let cv: UICollectionView; let app: AppState; let db: MessageDatabase }
 
     // MARK: Content
 
@@ -127,6 +127,44 @@ final class ChatScrollJumpRegressionTests: XCTestCase {
             }
         }
         XCTAssertFalse(fx.vc.loadingOlder, "no 'earlier messages' spinner above the first message of the conversation")
+    }
+
+    /// A fork is pushed over its source: two chat lists are alive on one
+    /// store. Messages arriving in the source must not take away the rows its
+    /// reader was on.
+    func testTheRowsBeingReadStayWhileAnotherChatListIsAliveOnTheSameStore() throws {
+        sid = "scroll-jump-two-lists"
+        let fx = try open(stored: 24, body: Self.tallBody)
+        waitUntilExact(fx)
+        XCTAssertGreaterThan(measuredHeight(fx), 12_000, "the fixture must exceed the window budget")
+        dragTo(fx, offset: -fx.cv.adjustedContentInset.top)
+        drain(400)
+
+        // The fork: another Session with the same history, its list created
+        // after the source's and fully measured.
+        let fork = try openList(session: sid + "-fork", stored: 24, body: Self.tallBody, app: fx.app, db: fx.db)
+        waitUntilExact(fork.vc)
+        // A second window changes the first one's safe area: read the rows
+        // only now, at rest.
+        fx.cv.layoutIfNeeded()
+        let before = rowsOnScreen(fx)
+        XCTAssertFalse(before.isEmpty)
+        let firstRow = fx.vc.items.first
+
+        for step in 0..<3 {
+            try ingest(fx, seq: 25 + step, type: step % 2 == 0 ? "user_message" : "agent_message", text: "新消息 \(step)")
+            fx.cv.layoutIfNeeded()
+            drain(300)
+            let now = rowsOnScreen(fx)
+            XCTAssertEqual(fx.vc.items.first, firstRow, "arrival \(step): the first loaded row is still loaded")
+            XCTAssertEqual(fx.vc.items.count, 24 + step + 1, "arrival \(step): nothing was trimmed and paged back in")
+            for (id, top) in before {
+                let current = try XCTUnwrap(now[id], "arrival \(step): row \(id) is still on screen")
+                XCTAssertEqual(current, top, accuracy: 1, "arrival \(step): row \(id) did not move")
+            }
+        }
+        // The fork's own window is still its own business: it can be trimmed.
+        XCTAssertEqual(fork.vc.items.count, 24, "the fork did not receive the source's messages")
     }
 
     // MARK: A long reply that was not measured yet
@@ -229,26 +267,33 @@ final class ChatScrollJumpRegressionTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("scroll-jump-\(UUID().uuidString)")
         roots.append(root)
         let db = try MessageDatabase(databaseURL: root.appendingPathComponent("m.sqlite"))
-        var rows: [ChatMessage] = []
-        for seq in 1...stored {
-            let b = body(seq)
-            rows.append(ChatMessage(type: b.type, seq: seq, sessionId: sid, deviceId: dev,
-                                    timestamp: "2026-10-09T00:00:00.000Z", payload: ["content": AnyCodable(b.text)]))
-        }
-        try db.insert(sid, rows)
         let app = AppState(testDatabase: db)
         states.append(app)
-        app.sessionStore.sessions[sid] = SessionInfo(
-            id: sid, deviceId: dev, deviceName: "Mac", agent: "claude", model: "m", title: "scroll",
-            state: .idle, mode: .auto, lastSeq: stored, readSeq: stored, messageCount: stored,
-            createdAt: Date(), pinned: false)
         app.deviceStore.devices[dev] = DeviceSummary(
             id: dev, name: "Mac", role: .tentacle, kind: .desktop, publicKey: nil,
             encryptionKey: nil, online: true, lastSeen: nil, createdAt: nil)
         app.testOutboundMessageHandler = { _, _, _ in true }
-        app.messageProvider?.setTentacleInfo(sessionId: sid, lastSeq: stored, deviceId: dev)
-        _ = app.messageStore.loadInitialWindow(sid)
-        let vc = ChatPerfListVC(sessionId: sid, appState: app, agent: "claude", bottomContentInset: 54)
+        let list = try openList(session: sid, stored: stored, body: body, app: app, db: db)
+        return Fx(vc: list.vc, cv: list.cv, app: app, db: db)
+    }
+
+    /// Stores a Session's history and shows its chat list in a window of its own.
+    private func openList(session: String, stored: Int, body: (Int) -> (type: String, text: String),
+                          app: AppState, db: MessageDatabase) throws -> (vc: ChatPerfListVC, cv: UICollectionView, window: UIWindow) {
+        var rows: [ChatMessage] = []
+        for seq in 1...stored {
+            let b = body(seq)
+            rows.append(ChatMessage(type: b.type, seq: seq, sessionId: session, deviceId: dev,
+                                    timestamp: "2026-10-09T00:00:00.000Z", payload: ["content": AnyCodable(b.text)]))
+        }
+        try db.insert(session, rows)
+        app.sessionStore.sessions[session] = SessionInfo(
+            id: session, deviceId: dev, deviceName: "Mac", agent: "claude", model: "m", title: "scroll",
+            state: .idle, mode: .auto, lastSeq: stored, readSeq: stored, messageCount: stored,
+            createdAt: Date(), pinned: false)
+        app.messageProvider?.setTentacleInfo(sessionId: session, lastSeq: stored, deviceId: dev)
+        _ = app.messageStore.loadInitialWindow(session)
+        let vc = ChatPerfListVC(sessionId: session, appState: app, agent: "claude", bottomContentInset: 54)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
@@ -261,13 +306,15 @@ final class ChatScrollJumpRegressionTests: XCTestCase {
         vc.viewWillAppear(false)
         vc.view.layoutIfNeeded()
         vc.viewDidAppear(false)
-        let cv = try XCTUnwrap(find(vc.view))
-        return Fx(vc: vc, cv: cv, app: app)
+        return (vc, try XCTUnwrap(find(vc.view)), window)
     }
 
-    private func waitUntilExact(_ fx: Fx, limit: Double = 8) {
+    private func waitUntilExact(_ fx: Fx, limit: Double = 20) { waitUntilExact(fx.vc, limit: limit) }
+
+    /// Returns as soon as every loaded row has its measured height.
+    private func waitUntilExact(_ vc: ChatPerfListVC, limit: Double = 20) {
         let began = CACurrentMediaTime()
-        while CACurrentMediaTime() - began < limit, !fx.vc.automationHeightMeasurementsSettled { drain(50) }
+        while CACurrentMediaTime() - began < limit, !vc.automationHeightMeasurementsSettled { drain(50) }
         drain(200)
     }
 

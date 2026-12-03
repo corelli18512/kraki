@@ -638,6 +638,31 @@ extension ChatPerfListVC {
         logEntryState("syncAfter")
     }
 
+    private struct WeakChatList { weak var list: ChatPerfListVC? }
+
+    /// Chat lists alive in this process, oldest first. The store has a single
+    /// `retainedSeqRange` hook for every Session, and more than one list can
+    /// be alive on it (a fork pushed over its source). A hook that answered
+    /// only for the list created last left the source unprotected as soon as
+    /// the fork's list existed: messages arriving in the source trimmed the
+    /// rows its reader was on.
+    private static var liveLists: [WeakChatList] = []
+
+    /// Installs the store's hook: each Session is answered by its own newest
+    /// living list on this store, and by nobody once it has none.
+    func keepOnScreenRowsInTheWindow() {
+        Self.liveLists.removeAll { $0.list == nil }
+        Self.liveLists.append(WeakChatList(list: self))
+        let store = appState.messageStore
+        store.retainedSeqRange = { [weak store] sessionId in
+            guard let store else { return nil }
+            let owner = ChatPerfListVC.liveLists.last {
+                $0.list?.sessionId == sessionId && $0.list?.appState.messageStore === store
+            }
+            return owner?.list?.retainedSeqRange()
+        }
+    }
+
     /// The rows on screen plus one viewport each way, as seqs: the message
     /// window must not trim them (Mac `retainedSeqRange(around:)`).
     func retainedSeqRange() -> ClosedRange<Int>? {
