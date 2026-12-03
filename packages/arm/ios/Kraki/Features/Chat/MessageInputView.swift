@@ -357,7 +357,7 @@ struct MessageInputView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: Self.inputBoxHeight)
-        .background { inputBoxGlassBackground }
+        .iosComposerGlass()
         .voiceGeometryProbe("box")
         .contentShape(Self.boxShape)
         .animation(Self.expandAnimation, value: isRecordingHere)
@@ -452,6 +452,7 @@ struct MessageInputView: View {
                 // the box is easing taller.
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: voice.rawText) { _, _ in proxy.scrollTo("transcript", anchor: .bottom) }
+                .iosTranscriptFollowsNewestWords(proxy, id: "transcript")
                 // Text scrolled out of view above / below: that edge fades.
                 .onScrollGeometryChange(for: IOSScrollEdges.self) { IOSScrollEdges($0) } action: { _, edges in
                     transcriptEdges = edges
@@ -477,8 +478,6 @@ struct MessageInputView: View {
         IOSVoiceLiveTranscript(preview: voice.preview, state: voiceController.state)
             .voiceGeometryProbe("text")
     }
-
-    private var inputBoxGlassBackground: some View { IOSComposerGlassBackground() }
 
     // MARK: - Microphone
 
