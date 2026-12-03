@@ -82,6 +82,8 @@ for (const installerPath of installerPaths) {
       const result = run('detect_platform; echo "ASSET=$ASSET"', { PATH: `${bin}:${process.env.PATH}` });
       expect(result.status).toBe(1);
       expect(result.stdout).toContain('npm install -g @kraki/tentacle');
+      // Which Node: Ubuntu/Debian's own Node 18 cannot run Kraki (QA p4 F1).
+      expect(result.stdout).toContain('needs Node.js 22.13+ or 20.19+');
       expect(result.stdout).not.toContain('ASSET=');
     });
 

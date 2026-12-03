@@ -29,7 +29,7 @@ import { printAnimatedBanner } from './banner.js';
 import { termLink } from './term-link.js';
 import { githubUnreachableMessage, relayConnectErrorMessage } from './network-errors.js';
 import { findMacAppWithBuiltIn } from './managed.js';
-import { runAgentsCheckChild, type AgentCheckResult } from './agents-check.js';
+import { agentVersionMismatch, runAgentsCheckChild, type AgentCheckResult } from './agents-check.js';
 import { isSea } from 'node:sea';
 
 /**
@@ -499,6 +499,15 @@ async function runAgentStep(): Promise<AgentCheckResult[]> {
   }
 }
 
+function errorLabel(detail: string | undefined): string {
+  if (detail === 'no_bash') return 'needs Git for Windows';
+  switch (agentVersionMismatch(detail)) {
+    case 'agent_too_new': return 'needs a newer Kraki';
+    case 'agent_too_old': return 'needs updating';
+    default: return "didn't start";
+  }
+}
+
 function printAgentRow(agent: (typeof SETUP_AGENTS)[number], r: AgentCheckResult | undefined): void {
   const tested = r?.minVersion ? chalk.dim(` (Kraki is tested with ${r.minVersion}+, update recommended)`) : '';
   const version = r?.version ? chalk.dim(` ${r.version}`) + tested : '';
@@ -512,7 +521,7 @@ function printAgentRow(agent: (typeof SETUP_AGENTS)[number], r: AgentCheckResult
       console.log(`    ${chalk.yellow('!')} ${agent.name}${version}  ${chalk.yellow('not signed in')}${r.hint ? chalk.dim(` — ${r.hint}`) : ''}`);
       break;
     case 'error':
-      console.log(`    ${chalk.yellow('!')} ${agent.name}${version}  ${chalk.yellow(r.detail === 'no_bash' ? 'needs Git for Windows' : "didn't start")}${r.hint ? chalk.dim(` — ${r.hint}`) : ''}`);
+      console.log(`    ${chalk.yellow('!')} ${agent.name}${version}  ${chalk.yellow(errorLabel(r.detail))}${r.hint ? chalk.dim(` — ${r.hint}`) : ''}`);
       break;
     default:
       console.log(chalk.dim(`    – ${agent.name}  not installed · ${link('how to install', agent.installUrl)}`));
