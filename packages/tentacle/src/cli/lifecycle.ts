@@ -312,6 +312,9 @@ export function moveKrakiHomeAside(): void {
 
 // ── kraki start — silent start from config ──────────────
 
+/** docs/linux-server.md: a systemd user service + lingering. */
+export const LINUX_SERVER_DOC_URL = 'https://github.com/corelli18512/kraki/blob/main/docs/linux-server.md';
+
 export async function cmdStart(atLogin = false): Promise<void> {
   let config = loadConfig();
 
@@ -411,16 +414,23 @@ export async function silentStart(config: KrakiConfig): Promise<void> {
   console.log('');
   console.log(`  ${chalk.green('✔')} ${chalk.bold('Kraki is running')} ${chalk.dim(`in the background (PID ${pid})${process.platform === 'darwin' ? ' and starts again when you log in' : ''}.`)}`);
   // Linux has no login autostart (K-276); say so instead of leaving users to
-  // find Kraki stopped after a reboot.
+  // find Kraki stopped after a reboot, and point servers to the systemd recipe.
   if (process.platform === 'linux') {
-    console.log(chalk.dim(`  After a restart, run ${chalk.bold('kraki start')} to bring it back.`));
+    console.log(chalk.dim(`  After a restart, run ${chalk.bold('kraki start')} to bring it back. On a server, keep it running with systemd: ${LINUX_SERVER_DOC_URL}`));
   }
   console.log('');
   console.log(`  ${chalk.hex('#2384d4').bold('Use it from your phone')}`);
 
-  // Show pairing QR code
-  const { showPairingQr } = await import('../setup.js');
-  await showPairingQr(config);
+  // A connect code lets whoever reads it add a device to this account. Output
+  // that is not a terminal (systemd → journald, scripts, log files) can be
+  // read later by others, so it gets none.
+  if (process.stdout.isTTY) {
+    const { showPairingQr } = await import('../setup.js');
+    await showPairingQr(config);
+  } else {
+    console.log(chalk.dim(`  No connect code here: this output isn't a terminal. Run ${chalk.bold('kraki connect')} in a terminal to connect your phone.`));
+    console.log('');
+  }
 
   console.log(chalk.dim(`  ${chalk.bold('kraki status')} to check on it, ${chalk.bold('kraki agents')} to recheck agents, ${chalk.bold('kraki --help')} for more.`));
   console.log('');

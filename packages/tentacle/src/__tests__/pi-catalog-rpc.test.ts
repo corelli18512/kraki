@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { queryPiCatalog, PiAdapter, runPiListModels, type PiListModelsError } from '../adapters/pi.js';
-import { getDefaultModel } from '../adapters/pi-models.js';
+import { getDefaultModel, ensureRawModelsSync } from '../adapters/pi-models.js';
 
 const tempDirs: string[] = [];
 let agentDir: string;
@@ -286,6 +286,36 @@ describe('pi --list-models recovery', () => {
     await new Promise(r => setTimeout(r, 200));
     expect(count()).toBe(after);
     expect(changed).toBe(0);
+  });
+});
+
+// QA p4 F5: Pi from the old `@mariozechner/pi-coding-agent` package (0.73)
+// prints `--list-models` to stderr; Kraki read stdout only and called a
+// working Pi "not signed in".
+describe('Pi that lists its models on stderr', () => {
+  const oldPi = () => fakePi(`
+    if (process.argv.includes('--list-models')) {
+      console.error('Warning: this package is deprecated');
+      console.error('provider  model        context  max-out  thinking  images');
+      console.error('ollama    gpt-oss:20b  128K     16.4K    yes       no    ');
+    } else {
+      process.stdin.once('data', chunk => {
+        const c = JSON.parse(String(chunk));
+        console.log(JSON.stringify({ id: c.id, type: 'response', command: c.type, success: true, data: { models: [{ id: 'gpt-oss:20b', provider: 'ollama', reasoning: true }] } }));
+      });
+    }
+  `);
+
+  it('lists them', async () => {
+    const adapter = new PiAdapter({ cliPath: oldPi() });
+    expect(await adapter.listModels()).toEqual(['ollama/gpt-oss:20b']);
+    expect(adapter.modelListError()).toBeUndefined();
+  });
+
+  it('lists them on the blocking session-spawn path too', () => {
+    const adapter = new PiAdapter({ cliPath: oldPi() });
+    ensureRawModelsSync(adapter);
+    expect(adapter.cachedModels).toEqual([{ provider: 'ollama', model: 'gpt-oss:20b', contextWindow: 128_000, reasoning: true }]);
   });
 });
 

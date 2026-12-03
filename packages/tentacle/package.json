@@ -22,6 +22,9 @@
     "url": "https://github.com/corelli18512/kraki/issues"
   },
   "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.13.0"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -31,7 +34,7 @@
     "access": "public"
   },
   "bin": {
-    "kraki": "dist/cli.js"
+    "kraki": "dist/kraki.cjs"
   },
   "scripts": {
     "start": "node dist/cli.js",
