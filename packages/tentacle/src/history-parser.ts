@@ -192,7 +192,8 @@ export function convertEvent(
       const toolCallId = event.data.toolCallId as string | undefined;
       return {
         type: 'tool_start',
-        payload: JSON.stringify({ toolName, args, toolCallId, ...(event.agentId && { parentToolCallId: event.agentId }) }),
+        // The event's own time, so a watched session's running tool shows its real age.
+        payload: JSON.stringify({ toolName, args, toolCallId, ...(event.agentId && { parentToolCallId: event.agentId }), ...(event.timestamp && { startedAt: ts }) }),
         ts,
       };
     }

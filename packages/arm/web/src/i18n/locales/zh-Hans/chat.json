@@ -228,7 +228,12 @@
     "loading": "正在加载…",
     "runningLabel": "正在运行 {{tool}}{{headline}}",
     "stoppedLabel": "已停止 {{tool}}{{headline}}",
-    "loadFailed": "无法加载：{{error}}"
+    "loadFailed": "无法加载：{{error}}",
+    "runningFor": "已运行 {{duration}}",
+    "took": "用时 {{duration}}",
+    "started": "开始于 {{time}}",
+    "offlineRanFor": "电脑离线 · 离线前已运行 {{duration}}",
+    "hoursMinutes": "{{hours}} 小时 {{minutes}} 分钟"
   },
   "voice": {
     "dictate": "语音输入",

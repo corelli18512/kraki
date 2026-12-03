@@ -8,6 +8,7 @@ import { recordTrace } from './adapter-events.js';
 import { clearOpenQuestions, soleOpenQuestion } from './questions.js';
 import { maybeGenerateTitle } from './session-commands.js';
 import { logger, traceLog } from './shared.js';
+import { toolTimingFromIso, toolTimingKey } from '../tool-timing.js';
 
 export function beginAdapterTurn(client: RelayClient, sessionId: string, turnId?: string): string {
   const resolvedTurnId = turnId ?? `${sessionId}:${(client.nextInputTurnAnchors.get(sessionId) ?? 0) + 1}`;
@@ -546,11 +547,14 @@ function closeTraceTools(
         ...tool.payload,
         success: false,
         termination,
+        // The turn ended without the tool's own result: it ran until now.
+        ...toolTimingFromIso(tool.payload.startedAt),
         ...(tool.payload.subagent && { subagent: { ...tool.payload.subagent, status: termination === 'cancelled' ? 'stopped' : 'failed' } }),
       },
     });
     const id = tool.payload.toolCallId;
     if (id) {
+      client.toolStartedAtByToolCallId.delete(toolTimingKey(sessionId, id));
       client.lastArgsByToolCallId.delete(id);
       client.lastArgsRefByToolCallId.delete(id);
       client.sessionToolCallIds.get(sessionId)?.delete(id);
@@ -569,6 +573,7 @@ export function purgeSessionToolState(client: RelayClient, sessionId: string): v
   const inflight = client.sessionToolCallIds.get(sessionId);
   if (!inflight) return;
   for (const id of inflight) {
+    client.toolStartedAtByToolCallId.delete(toolTimingKey(sessionId, id));
     client.lastArgsByToolCallId.delete(id);
     client.lastArgsRefByToolCallId.delete(id);
   }

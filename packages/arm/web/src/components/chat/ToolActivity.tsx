@@ -6,6 +6,9 @@ import {
 } from 'lucide-react';
 import type { ContentRef } from '@kraki/protocol';
 import { useAttachmentText } from '../../hooks/useAttachment';
+import {
+  formatToolClock, formatToolDuration, formatToolStart, startedAtMs, toolElapsedMs, useTimerFreeze, useToolNow,
+} from '../../lib/chat/tool-timer';
 
 interface ToolActivityProps {
   type: 'start' | 'complete';
@@ -20,12 +23,16 @@ interface ToolActivityProps {
   termination?: 'cancelled' | 'interrupted';
   cancelled?: boolean;
   forceExpanded?: boolean;
+  /** When the tool started (Tentacle clock, ISO 8601). */
+  startedAt?: string;
+  /** How long a finished tool ran. */
+  durationMs?: number;
 }
 
 /** MacToolActivityRow: a tool glyph with a tiny lifecycle badge and a gray name pill. */
 export function ToolActivity({
   type, toolName, headline, args, argsRef, resultRef, sessionId, requestPull,
-  success, termination, cancelled, forceExpanded,
+  success, termination, cancelled, forceExpanded, startedAt, durationMs,
 }: ToolActivityProps) {
   const { t } = useTranslation('chat');
   const [expanded, setExpanded] = useState(false);
@@ -36,6 +43,7 @@ export function ToolActivity({
   const displayHeadline = toolHeadline(toolName, headline, args);
   const ToolIcon = getToolIcon(toolName);
   const Badge = running ? Loader2 : stopped ? CircleMinus : failed ? XCircle : CheckCircle2;
+  const timing = useToolTiming(running, startedAt, durationMs, sessionId);
   const expandable = !!argsRef || !!resultRef || !!(args && Object.keys(args).length);
   return (
     <div className="ktool">
@@ -48,10 +56,12 @@ export function ToolActivity({
         </span>
         <span className="ktool-name">{toolName}</span>
         {displayHeadline && <span className="ktool-headline">{displayHeadline.replace(/\s+/g, ' ')}</span>}
+        {timing.clock && <span className={`ktool-time${running ? ' is-running' : ''}`} aria-hidden>{timing.clock}</span>}
         {expandable && <svg aria-hidden className={`ktool-chevron ${isExpanded ? 'is-expanded' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path d="m9 5 7 7-7 7" /></svg>}
       </button>
       {isExpanded && expandable && (
         <div className="ktool-detail">
+          {timing.detail && <p className="ktool-meta">{timing.detail}</p>}
           {argsRef ? <LazySection title={t('tool.arguments')} refValue={argsRef} sessionId={sessionId} requestPull={requestPull} argumentsBody />
             : args && <section><h4>{t('tool.arguments')}</h4><pre>{formatToolArguments(args)}</pre></section>}
           {resultRef && <LazySection title={t('tool.result')} refValue={resultRef} sessionId={sessionId} requestPull={requestPull} />}
@@ -59,6 +69,25 @@ export function ToolActivity({
       )}
     </div>
   );
+}
+
+/**
+ * A step's duration: the right-hand clock (running: live; finished: how long
+ * it took) and the detail line ("Running for 6h 20m · Started 4:15 PM").
+ */
+function useToolTiming(running: boolean, startedAt: string | undefined, durationMs: number | undefined, sessionId: string) {
+  const { t } = useTranslation('chat');
+  const start = startedAtMs(startedAt);
+  const freeze = useTimerFreeze(running ? sessionId : undefined);
+  const now = useToolNow(running ? start : undefined, freeze);
+  const elapsed = running ? toolElapsedMs(start, now, freeze) : durationMs;
+  if (elapsed === undefined) return { clock: undefined, detail: undefined };
+  const duration = formatToolDuration(elapsed);
+  const head = running
+    ? (freeze !== undefined ? t('tool.offlineRanFor', { duration }) : t('tool.runningFor', { duration }))
+    : t('tool.took', { duration });
+  const detail = start === undefined ? head : `${head} · ${t('tool.started', { time: formatToolStart(start, now) })}`;
+  return { clock: formatToolClock(elapsed), detail };
 }
 
 /** MacToolActivityRow derives missing headlines only from inline arguments. */

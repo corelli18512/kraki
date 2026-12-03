@@ -82,3 +82,25 @@ describe('ToolActivity — final result line', () => {
     expect(container.querySelector('.ktool-final-line')).toBeNull();
   });
 });
+
+describe('ToolActivity — durations in Steps', () => {
+  it('shows how long a finished step took, and when it started in its detail', () => {
+    const startedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    render(<ToolActivity type="complete" toolName="bash" headline="$ xcodebuild build" args={{ command: 'xcodebuild build' }} sessionId="s" requestPull={() => {}} startedAt={startedAt} durationMs={134_000} />);
+    expect(screen.getByText('2:14')).toHaveClass('ktool-time');
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByText(/^Took 2m 14s · Started /)).toBeInTheDocument();
+  });
+
+  it('runs a live clock for a running step', () => {
+    const startedAt = new Date(Date.now() - (6 * 3_600_000 + 20 * 60_000 + 13_000)).toISOString();
+    render(<ToolActivity type="start" toolName="bash" headline="$ xcrun simctl" args={{ command: 'xcrun simctl' }} sessionId="s" requestPull={() => {}} startedAt={startedAt} forceExpanded />);
+    expect(screen.getByText(/^6:20:1[34]$/)).toHaveClass('ktool-time', 'is-running');
+    expect(screen.getByText(/^Running for 6h 20m · Started /)).toBeInTheDocument();
+  });
+
+  it('shows no duration for a step from an older computer', () => {
+    render(<ToolActivity type="complete" toolName="bash" headline="$ ls" sessionId="s" requestPull={() => {}} />);
+    expect(document.querySelector('.ktool-time')).toBeNull();
+  });
+});

@@ -32,6 +32,8 @@ function StepRow({ msg, sessionId, forceExpanded, cancelled }: { msg: ChatMessag
         termination={p.termination as never}
         cancelled={cancelled}
         forceExpanded={forceExpanded}
+        startedAt={typeof p.startedAt === 'string' ? p.startedAt : undefined}
+        durationMs={typeof p.durationMs === 'number' ? p.durationMs : undefined}
       />
     );
   }

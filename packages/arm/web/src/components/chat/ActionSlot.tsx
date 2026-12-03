@@ -1,8 +1,11 @@
 import { t as translate } from '../../i18n';
 import { useTranslation } from 'react-i18next';
-import { Check, CircleCheck, CircleStop, CircleX, Lock, OctagonX, X } from 'lucide-react';
+import { Check, CircleCheck, CircleStop, CircleX, Lock, OctagonX, WifiOff, X } from 'lucide-react';
 import type { CardActionState } from '@kraki/protocol';
 import type { CardAction } from '../../lib/chat/spine';
+import {
+  TOOL_TIMER_THRESHOLD_MS, formatToolClock, formatToolDuration, startedAtMs, toolElapsedMs, useTimerFreeze, useToolNow,
+} from '../../lib/chat/tool-timer';
 
 export type PermissionDecision = 'approve' | 'deny';
 
@@ -33,17 +36,42 @@ function argsSummary(toolName: string | undefined, args: Record<string, unknown>
   }
 }
 
-export function ActionSlot({ action, handlers }: { action: SlotAction; handlers: ActionHandlers }) {
+/**
+ * A running tool's leading mark: the spinner, or — once it has run for
+ * {@link TOOL_TIMER_THRESHOLD_MS} — a timer pill in its place. With the
+ * computer offline the pill stops and shows the offline mark instead.
+ */
+export function RunningMark({ startedAt, sessionId }: { startedAt?: unknown; sessionId?: string }) {
+  const { t } = useTranslation('chat');
+  const start = startedAtMs(startedAt);
+  const freeze = useTimerFreeze(sessionId);
+  const now = useToolNow(start, freeze, TOOL_TIMER_THRESHOLD_MS);
+  const elapsed = toolElapsedMs(start, now, freeze);
+  if (elapsed === undefined || elapsed < TOOL_TIMER_THRESHOLD_MS) return <span className="kspinner" aria-hidden />;
+  const offline = freeze !== undefined;
+  const label = offline
+    ? t('tool.offlineRanFor', { duration: formatToolDuration(elapsed) })
+    : t('tool.runningFor', { duration: formatToolDuration(elapsed) });
+  return (
+    <span className={`kslot-timer${offline ? ' is-offline' : ''}`} title={label} data-testid="tool-timer">
+      {offline ? <WifiOff className="kslot-timer-icon" aria-hidden /> : <span className="kspinner" aria-hidden />}
+      <span aria-hidden>{formatToolClock(elapsed)}</span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+export function ActionSlot({ action, handlers, sessionId }: { action: SlotAction; handlers: ActionHandlers; sessionId?: string }) {
   const { t } = useTranslation('chat');
   switch (action.type) {
     case 'tool_start':
     case 'tool_complete': {
-      const p = action.payload as { toolName?: string; headline?: string; success?: boolean };
+      const p = action.payload as { toolName?: string; headline?: string; success?: boolean; startedAt?: string };
       const running = action.type === 'tool_start';
       const ok = p.success !== false;
       return (
         <div className="kslot-tool">
-          {running ? <span className="kspinner" aria-hidden /> : ok
+          {running ? <RunningMark startedAt={p.startedAt} sessionId={sessionId} /> : ok
             ? <CircleCheck className="kslot-icon text-green-500" aria-hidden />
             : <CircleX className="kslot-icon text-red-500" aria-hidden />}
           <span className="kslot-tool-name">{p.toolName ?? t('action.tool')}</span>
@@ -52,10 +80,10 @@ export function ActionSlot({ action, handlers }: { action: SlotAction; handlers:
       );
     }
     case 'tool_batch': {
-      const running = (action.payload as { running?: number }).running ?? 0;
+      const { running = 0, startedAt } = action.payload as { running?: number; startedAt?: string };
       return (
         <div className="kslot-tool">
-          <span className="kspinner" aria-hidden />
+          <RunningMark startedAt={startedAt} sessionId={sessionId} />
           <span className="kslot-muted">{t('action.parallel', { count: running })}</span>
         </div>
       );

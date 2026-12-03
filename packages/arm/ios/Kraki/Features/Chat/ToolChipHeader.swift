@@ -32,6 +32,8 @@ struct ToolChipHeader: View {
     /// to `systemGray6`. Chat surface passes a session-tinted color so the
     /// pill picks up the bubble's hue; session-card preview keeps `nil`.
     var pillTint: Color? = nil
+    /// The step's duration at the trailing edge (`ToolStepTime`).
+    var trailing: AnyView? = nil
 
     /// Default icon dimension for all tool glyphs. Uniform across the
     /// catalogue now that read/view uses Lucide `book-text` instead of
@@ -54,6 +56,7 @@ struct ToolChipHeader: View {
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
+                if let trailing { trailing }
                 if isExpandable {
                     Image(systemName: "chevron.down")
                         .font(.caption2)

@@ -379,6 +379,10 @@ export class RelayClient {
    *  forward. Keyed by toolCallId. Cleaned on complete OR on session end. */
   lastArgsByToolCallId = new Map<string, Record<string, unknown>>();
   lastArgsRefByToolCallId = new Map<string, import('@kraki/protocol').ContentRef>();
+  /** When each in-flight tool started (epoch ms, this computer's clock), keyed
+   *  by `toolTimingKey(sessionId, toolCallId)`: the completion's `durationMs`.
+   *  Cleared with the other toolCallId maps. */
+  toolStartedAtByToolCallId = new Map<string, number>();
   /** Reverse index of in-flight toolCallIds per session — so we can purge
    *  the two `lastArgs*` maps when a session ends with tool calls that
    *  never received a matching `tool_complete`. Without this, the toolCallId-

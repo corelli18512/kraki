@@ -241,17 +241,24 @@ final class TKBubbleContent {
             guard !text.isEmpty else { return 0 }
             return ceil((text as NSString).size(withAttributes: [.font: font]).width)
         }
+        // A long-running tool's timer pill, in the spinner's place.
+        func timerWidth(_ action: ChatMessage) -> CGFloat {
+            ToolRunningMark.extraWidth(action.payload) {
+                textWidth($0, font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium))
+            }
+        }
         switch action.type {
         case "tool_batch":
             let running = action.payload["running"]?.intValue ?? 0
             let label = String(localized: "\(running) tools running in parallel…")
-            return textWidth(label, font: .systemFont(ofSize: 13)) + 24
+            return textWidth(label, font: .systemFont(ofSize: 13)) + 24 + timerWidth(action)
         case "tool_start", "tool_complete":
             let label = [action.toolName, action.headline]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
                 .joined(separator: "  ")
             return textWidth(label, font: .monospacedSystemFont(ofSize: 12, weight: .regular)) + 30
+                + (action.type == "tool_start" ? timerWidth(action) : 0)
         case "permission":
             let descriptionWidth = textWidth(PermissionPromptCopy.title(action),
                                              font: .systemFont(ofSize: 15, weight: .semibold)) + 24

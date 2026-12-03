@@ -34,6 +34,8 @@ struct ToolActivityView: View {
     var success: Bool? = nil
     var cancelled: Bool = false
     var forceExpanded: Bool = false
+    /// The step's payload, for its duration (`startedAt` / `durationMs`).
+    var timing: [String: AnyCodable]? = nil
 
     @State private var expanded = false
 
@@ -51,7 +53,8 @@ struct ToolActivityView: View {
                 isExpanded: isExpanded,
                 onTap: {
                     withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
-                }
+                },
+                trailing: timing.map { AnyView(ToolStepTime(payload: $0, running: isRunning, freeze: freeze)) }
             )
             .padding(.vertical, 6)
 
@@ -63,6 +66,9 @@ struct ToolActivityView: View {
             }
         }
     }
+
+    private var isRunning: Bool { type == .start && !cancelled }
+    private var freeze: ToolTimer.Freeze { isRunning ? appState.toolTimerFreeze(sessionId: sessionId) : .live }
 
     private var chipStatus: ToolChipStatus {
         if type == .start {
@@ -118,9 +124,10 @@ struct ToolActivityView: View {
     @ViewBuilder
     private var expandedContent: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let timing { ToolStepDetail(payload: timing, running: isRunning, freeze: freeze) }
             argsSection
             resultSection
-            if argsRef == nil && resultRef == nil && (inlineArgs?.isEmpty ?? true) {
+            if argsRef == nil && resultRef == nil && (inlineArgs?.isEmpty ?? true) && timing.flatMap({ ToolTimer.step($0, running: isRunning, freeze: freeze) }) == nil {
                 // Nothing to show: tool ran with no args and no result.
                 Text("(no args or result)")
                     .font(.caption2)

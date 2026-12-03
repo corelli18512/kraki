@@ -2,6 +2,7 @@
 
 import { DEFAULT_SESSION_MODE, toWireSessionMode } from '@kraki/protocol';
 import { makeHeadline } from '../tool-headline.js';
+import { toolTiming, toolTimingKey } from '../tool-timing.js';
 import { RelayClient } from '../relay-client.js';
 import { addOpenQuestion, removeOpenQuestion, soleOpenQuestion } from './questions.js';
 import { acceptsAdapterEvent, acceptsAdapterTurn, beginAgentInitiatedTurn, clearCompacting, purgeSessionToolState, resolveTurnIdle, setCompacting, settleAdapterIdle } from './turns.js';
@@ -178,7 +179,10 @@ export function wireAdapterEvents(client: RelayClient): void {
     const argsRef = offloadArgs(client, sessionId, event.toolName, event.args);
     // Ship args inline when below the offload floor so clients always have source data
     const inlineArgs = !argsRef && event.args ? event.args : undefined;
+    const startedAtMs = Date.now();
+    const startedAt = new Date(startedAtMs).toISOString();
     if (event.toolCallId) {
+      client.toolStartedAtByToolCallId.set(toolTimingKey(sessionId, event.toolCallId), startedAtMs);
       client.lastArgsByToolCallId.set(event.toolCallId, event.args ?? {});
       if (argsRef) client.lastArgsRefByToolCallId.set(event.toolCallId, argsRef);
       let inflight = client.sessionToolCallIds.get(sessionId);
@@ -199,6 +203,7 @@ export function wireAdapterEvents(client: RelayClient): void {
         toolCallId: event.toolCallId,
         ...(event.parentToolCallId && { parentToolCallId: event.parentToolCallId }),
         ...(event.subagent && { subagent: event.subagent }),
+        startedAt,
       },
     };
     // Off-spine: mirror to trace.jsonl for the lazy "Steps" history, and fold
@@ -214,6 +219,7 @@ export function wireAdapterEvents(client: RelayClient): void {
         // Kept so a turn-end synthetic completion stays under its subagent.
         ...(event.parentToolCallId && { parentToolCallId: event.parentToolCallId }),
         ...(event.subagent && { subagent: event.subagent }),
+        startedAt,
       },
     });
     // Track key files from tool usage
@@ -241,7 +247,9 @@ export function wireAdapterEvents(client: RelayClient): void {
     const argsRef = client.lastArgsRefByToolCallId.get(event.toolCallId ?? '');
     // Ship stashed args inline when below the offload floor
     const inlineArgs = !argsRef && stashedArgs && Object.keys(stashedArgs).length > 0 ? stashedArgs : undefined;
+    const timing = toolTiming(event.toolCallId ? client.toolStartedAtByToolCallId.get(toolTimingKey(sessionId, event.toolCallId)) : undefined);
     if (event.toolCallId) {
+      client.toolStartedAtByToolCallId.delete(toolTimingKey(sessionId, event.toolCallId));
       client.lastArgsByToolCallId.delete(event.toolCallId);
       client.lastArgsRefByToolCallId.delete(event.toolCallId);
       const inflight = client.sessionToolCallIds.get(sessionId);
@@ -264,6 +272,7 @@ export function wireAdapterEvents(client: RelayClient): void {
         ...(event.subagent && { subagent: event.subagent }),
         ...(event.success === false && { success: false }),
         ...(event.attachments?.length && { attachments: event.attachments }),
+        ...timing,
       },
     };
     recordTrace(client, toolCompleteMsg);
@@ -277,6 +286,7 @@ export function wireAdapterEvents(client: RelayClient): void {
         toolCallId: event.toolCallId,
         ...(event.success === false && { success: false }),
         ...(event.attachments?.length && { attachments: event.attachments }),
+        ...timing,
       },
     });
   };

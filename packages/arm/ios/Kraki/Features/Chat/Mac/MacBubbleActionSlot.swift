@@ -97,7 +97,7 @@ struct MacBubbleActionSlot: View {
             case "tool_complete": toolChip(action, running: false)
             case "tool_batch":
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.mini)
+                    ToolRunningMark(payload: action.payload)
                     Text(parallelToolLabel)
                         .font(.system(size: 13))
                         .foregroundStyle(Color.textSecondary)
@@ -146,7 +146,7 @@ struct MacBubbleActionSlot: View {
     private func toolChip(_ message: ChatMessage, running: Bool) -> some View {
         HStack(spacing: 8) {
             if running {
-                ProgressView().controlSize(.mini)
+                ToolRunningMark(payload: message.payload)
             } else {
                 let success = message.payload["success"]?.boolValue ?? true
                 Image(systemName: success ? "checkmark.circle.fill" : "xmark.circle.fill")
