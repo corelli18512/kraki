@@ -1,6 +1,6 @@
 /** Copilot permission and user-input handlers, and resolving what is still pending. */
 
-import type { PermissionRequest, PermissionRequestResult } from '@github/copilot-sdk';
+import type { PermissionRequest, PermissionRequestResult } from '@microsoft/copilot-sdk';
 import { parsePermission } from '../parse-permission.js';
 import { isKrakiSelfManagementCommand, SELF_MANAGEMENT_DENIAL_REASON, shellCommandFromInput } from '../self-management-guard.js';
 import { DEFAULT_SESSION_MODE } from '@kraki/protocol';

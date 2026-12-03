@@ -27,13 +27,13 @@ detect_platform() {
   case "$ARCH" in
     x86_64|amd64)  ARCH="x64" ;;
     aarch64|arm64) ARCH="arm64" ;;
-    *)             echo "Error: Unsupported architecture: $ARCH"; echo "  Install with npm instead (needs Node.js): npm install -g @kraki/tentacle"; exit 1 ;;
+    *)             echo "Error: Unsupported architecture: $ARCH"; echo "  Install with npm instead (needs Node.js 22.13+ or 20.19+): npm install -g @kraki/tentacle"; exit 1 ;;
   esac
 
   # Releases ship no Linux arm64 binary; the download was a bare 404.
   if [ "$PLATFORM" = "linux" ] && [ "$ARCH" = "arm64" ]; then
     echo "Error: There is no Kraki binary for Linux arm64 yet."
-    echo "  Install with npm instead (needs Node.js): npm install -g @kraki/tentacle"
+    echo "  Install with npm instead (needs Node.js 22.13+ or 20.19+): npm install -g @kraki/tentacle"
     exit 1
   fi
 
@@ -378,10 +378,33 @@ setup_cli() {
   KRAKI_INSTALL=1 "${INSTALL_DIR}/${BINARY_NAME}" </dev/tty
 }
 
+# `ssh host 'curl … | bash'` has no terminal: /dev/tty cannot be opened, and
+# setup (sign-in, questions) needs one. A subshell, so a failed redirect cannot
+# end the installer.
+has_terminal() {
+  (exec </dev/tty) 2>/dev/null
+}
+
+# This computer already has a Kraki config (an upgrade): no setup needed.
+has_config() {
+  "${INSTALL_DIR}/${BINARY_NAME}" status --json 2>/dev/null | grep -q '"config": *{"exists": *true'
+}
+
 # Any failure: don't start Kraki. Setup cancelled (Ctrl+C / Esc) exits 130 in
 # install mode; any other failure (such as a running Kraki this one can't
 # manage) already printed its reason.
 run_setup() {
+  if ! has_terminal; then
+    # An upgrade stopped the running daemon: start it again (main), as a
+    # terminal install of a set-up computer does.
+    if has_config; then
+      echo '  No terminal — keeping the existing Kraki setup.'
+      return 0
+    fi
+    echo '  No terminal — run `kraki` to finish setup.'
+    echo ""
+    exit 0
+  fi
   setup_status=0
   setup_cli || setup_status=$?
   [ "$setup_status" = 0 ] && return 0

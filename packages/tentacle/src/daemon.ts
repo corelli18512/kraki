@@ -45,6 +45,10 @@ import { MAC_APP_OWNER } from './managed.js';
 // discovery and capability loading can be slow on a cold machine; the explicit
 // ready file prevents this larger timeout from accepting a half-started worker.
 const DAEMON_READY_TIMEOUT_MS = 30_000;
+// A worker that is alive and still starting is not a failed start: a slow
+// machine (QA f3: an emulated x64 VM) needs ~30-40 s, and ending it at 30 s
+// turned `kraki restart` into a stop. Wait for it up to this hard limit.
+const DAEMON_READY_HARD_TIMEOUT_MS = 120_000;
 
 // macOS LaunchServices uses the same readiness contract.
 const LAUNCHCTL_GRACE_MS = DAEMON_READY_TIMEOUT_MS;
@@ -346,6 +350,15 @@ export function resolveDaemonLaunch(
   };
 }
 
+/** Where to look after a failed start: the worker's own log, plus the
+ *  stdout/stderr capture when it has anything (it is usually empty, and
+ *  pointing only at it sent users to an empty file). */
+export function startupLogHint(bootstrapLogPath: string): string {
+  const daemonLog = join(getLogsDir(), 'daemon.log');
+  const hasContent = (path: string) => { try { return statSync(path).size > 0; } catch { return false; } };
+  return `Check ${[daemonLog, ...(hasContent(bootstrapLogPath) ? [bootstrapLogPath] : [])].join(' and ')}`;
+}
+
 function waitForDaemonBootstrap(
   child: ChildProcess,
   bootstrapLogPath: string,
@@ -353,7 +366,11 @@ function waitForDaemonBootstrap(
   // Ready once the launched process published readiness. Under a supervisor
   // the worker is its child: ready once the worker that owns daemon.pid did.
   isReady: () => boolean = () => !!child.pid && loadDaemonReady() === child.pid,
+  // Past timeoutMs, keep waiting (up to hardTimeoutMs) while this holds.
+  stillStarting: () => boolean = () => false,
+  hardTimeoutMs = DAEMON_READY_HARD_TIMEOUT_MS,
 ): Promise<void> {
+  const startedAt = Date.now();
   return new Promise((resolve, reject) => {
     let poll: NodeJS.Timeout | undefined;
     const cleanup = () => {
@@ -365,22 +382,27 @@ function waitForDaemonBootstrap(
 
     const onError = (err: Error) => {
       cleanup();
-      reject(new Error(`Kraki failed to start: ${err.message}. Check ${bootstrapLogPath}`));
+      reject(new Error(`Kraki failed to start: ${err.message}. ${startupLogHint(bootstrapLogPath)}`));
     };
 
     const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
       cleanup();
       reject(
         new Error(
-          `Kraki exited during startup (code ${code ?? 'null'}, signal ${signal ?? 'none'}). Check ${bootstrapLogPath}`,
+          `Kraki exited during startup (code ${code ?? 'null'}, signal ${signal ?? 'none'}). ${startupLogHint(bootstrapLogPath)}`,
         ),
       );
     };
 
-    const timer = setTimeout(() => {
+    const onDeadline = () => {
+      if (Date.now() - startedAt < hardTimeoutMs && stillStarting()) {
+        timer = setTimeout(onDeadline, 1000);
+        return;
+      }
       cleanup();
-      reject(new Error(`Kraki did not become ready within ${timeoutMs}ms. Check ${bootstrapLogPath}`));
-    }, timeoutMs);
+      reject(new Error(`Kraki did not become ready within ${Math.round((Date.now() - startedAt) / 1000)}s. ${startupLogHint(bootstrapLogPath)}`));
+    };
+    let timer = setTimeout(onDeadline, timeoutMs);
 
     poll = setInterval(() => {
       if (isReady()) {
@@ -769,8 +791,13 @@ function escapeXml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** A start lock older than this belongs to a `kraki start` that died. */
-const START_LOCK_STALE_MS = 2 * 60_000;
+/** A start lock of a live PID older than this belongs to a `kraki start` that
+ *  hung (or a reused PID; a dead holder is taken over at once). A live start
+ *  holds it for stopDaemon (seconds), the supervisor's wait for daemon.lock
+ *  (daemon-lock.ts, 10 s, inside the first ready deadline) and the ready wait
+ *  (up to DAEMON_READY_HARD_TIMEOUT_MS), so it must be clearly longer than
+ *  that: equal ages let a second `kraki start` steal a live start's lock. */
+const START_LOCK_STALE_MS = DAEMON_READY_HARD_TIMEOUT_MS + 3 * 60_000;
 
 /**
  * One start at a time per Kraki home. startDaemon stops whatever runs and then
@@ -861,7 +888,7 @@ async function startDaemonLocked(config: KrakiConfig, cliEntryPath?: string): Pr
   closeSync(bootstrapFd);
 
   if (!child.pid) {
-    throw new Error(`Kraki failed to start: no daemon PID returned. Check ${bootstrapLogPath}`);
+    throw new Error(`Kraki failed to start: no daemon PID returned. ${startupLogHint(bootstrapLogPath)}`);
   }
 
   // `child` is the supervisor; the worker publishes its own PID and readiness.
@@ -869,8 +896,16 @@ async function startDaemonLocked(config: KrakiConfig, cliEntryPath?: string): Pr
     const ready = loadDaemonReady();
     return ready !== null && ready === loadDaemonPid();
   };
+  // daemon.pid was cleared above, so a recorded PID is this start's worker.
+  // Alive = still starting (a crash-looping worker is mostly dead between
+  // restarts and fails at the first deadline as before).
+  const workerStarting = () => {
+    const pid = loadDaemonPid();
+    if (pid === null || pid === child.pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+  };
   try {
-    await waitForDaemonBootstrap(child, bootstrapLogPath, DAEMON_READY_TIMEOUT_MS, workerReady);
+    await waitForDaemonBootstrap(child, bootstrapLogPath, DAEMON_READY_TIMEOUT_MS, workerReady, workerStarting);
   } catch (err) {
     // Ending the supervisor ends its worker (SIGTERM is forwarded; Windows
     // kills the whole tree; a worker whose supervisor is gone exits).
@@ -880,7 +915,7 @@ async function startDaemonLocked(config: KrakiConfig, cliEntryPath?: string): Pr
       saveDaemonPid(child.pid);
       throw new Error(
         `Kraki failed to become ready and the background worker could not be safely terminated. ` +
-        `PID ${child.pid} remains recorded for manual diagnosis. Check ${bootstrapLogPath}`,
+        `PID ${child.pid} remains recorded for manual diagnosis. ${startupLogHint(bootstrapLogPath)}`,
       );
     }
     clearDaemonPid();

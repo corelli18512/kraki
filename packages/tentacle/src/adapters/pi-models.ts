@@ -1,10 +1,10 @@
 /** The Pi adapter's model list: fetching, retrying, the default model, efforts per model. */
 
-import { execSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readPiModelScope, scopePiModels } from './pi-model-scope.js';
 import type { ReasoningEffort } from '@kraki/protocol';
 import type { PiAdapter } from './pi.js';
-import { type PiModelRow, parsePiListModels, type PiListModelsError, runPiListModels, resolveDefaultModel, piThinkingLevelsFor, queryPiCatalog } from './pi-catalog.js';
+import { type PiModelRow, parsePiListModels, piListModelsOutput, type PiListModelsError, runPiListModels, resolveDefaultModel, piThinkingLevelsFor, queryPiCatalog } from './pi-catalog.js';
 import { logger } from './pi-session.js';
 
 /** A signed-out Pi lists no models. That is retried like a failure, but it is
@@ -105,12 +105,15 @@ export function ensureRawModelsSync(adapter: PiAdapter): void {
   // blocking again on every session spawn.
   if (adapter.cachedModels || adapter.modelListFailed) return;
   try {
-    const stdout = execSync(`"${adapter.cliPath}" --list-models`, {
+    const run = spawnSync(`"${adapter.cliPath}" --list-models`, {
+      shell: true,
       encoding: 'utf-8',
       timeout: adapter.modelListTimeoutMs,
       env: process.env,
     });
-    const rows = parsePiListModels(stdout);
+    if (run.error) throw run.error;
+    if (run.status !== 0) throw new Error(`pi --list-models exited with ${run.status ?? run.signal}`);
+    const rows = parsePiListModels(piListModelsOutput(run.stdout, run.stderr));
     if (rows.length === 0) throw emptyModelListError();
     adapter.cachedModels = rows;
     logger.info({ count: adapter.cachedModels.length }, 'Fetched pi model list (sync)');

@@ -56,6 +56,25 @@ export const LOGIN_HINTS: Record<string, string> = {
 
 const LOGIN_ERROR = /log(ged)? ?in|login|auth|credential|api key|unauthori[sz]ed|401|403/i;
 
+/** The Copilot SDK refusing the CLI at the handshake: "SDK protocol version
+ *  mismatch: SDK supports versions 4-4, but server reports version 5. …", or
+ *  "… but server does not report a protocol version. …" from a CLI too old to say. */
+const PROTOCOL_MISMATCH = /protocol version mismatch: SDK supports versions (\d+)-(\d+), but server (?:reports version (\d+)|does not report)/i;
+
+/** Which side is out of date when an agent speaks a protocol Kraki doesn't. */
+export type AgentVersionMismatch = 'agent_too_new' | 'agent_too_old';
+
+export function agentVersionMismatch(message: string | undefined): AgentVersionMismatch | undefined {
+  const m = message?.match(PROTOCOL_MISMATCH);
+  if (!m) return undefined;
+  return m[3] !== undefined && Number(m[3]) > Number(m[2]) ? 'agent_too_new' : 'agent_too_old';
+}
+
+/** How to update each agent (in that agent, not in Kraki). */
+const UPDATE_HINTS: Record<string, string> = {
+  copilot: 'Run `copilot update` in Terminal',
+};
+
 export interface AgentsCheckDeps {
   checkCli: (bin: string) => { found: boolean; version?: string; error?: string };
   createAdapter: (id: AgentId) => Promise<AgentAdapter | null>;
@@ -118,6 +137,14 @@ export async function checkAgent(
     return { ...base, ...old, version, status: 'ready', models: ids.length, sampleModels: ids.slice(0, 3) };
   } catch (err) {
     const message = (err as Error).message ?? String(err);
+    const mismatch = agentVersionMismatch(message);
+    if (mismatch) {
+      const named = `${agent.name}${version ? ` ${version}` : ''}`;
+      const hint = mismatch === 'agent_too_new'
+        ? `${named} is newer than this version of Kraki supports. Update Kraki, then check again.`
+        : `${named} is older than this version of Kraki supports. ${UPDATE_HINTS[agent.id] ?? 'Update it'}, then check again.`;
+      return { ...base, ...old, version, status: 'error', hint, detail: message };
+    }
     if (LOGIN_ERROR.test(message)) {
       return { ...base, ...old, version, status: 'needs_login', hint: LOGIN_HINTS[agent.id], detail: message };
     }

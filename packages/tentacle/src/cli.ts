@@ -138,7 +138,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (cmd === '--help' || cmd === '-h') {
+  // `kraki <command> --help` shows help and runs nothing: `kraki start --help`
+  // used to start Kraki. `kraki devices` has its own help.
+  if (cmd !== 'devices' && (args.includes('--help') || args.includes('-h'))) {
     printHelp();
     return;
   }
