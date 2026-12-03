@@ -451,29 +451,24 @@ extension ChatPerfListVC {
         updateJumpButtonVisibility()
     }
 
-    func applyFrontShift(_ delta: CGFloat, gestureDelta: CGFloat? = nil) {
-        let gestureDelta = gestureDelta ?? delta
-        guard delta != 0 || gestureDelta != 0 else { return }
-        let dragging = collectionView.isDragging || collectionView.isTracking
+    /// Move the offset by `delta` to keep the rows on screen where they are
+    /// after the height above them changed (a page prepended or trimmed, the
+    /// top spinner shown or hidden). Not user movement.
+    ///
+    /// Nothing more is done for a finger on the list: UIScrollView moves by
+    /// how far the finger travelled since its last event, so a drag simply
+    /// continues from the offset written here. Lowering the pan's translation
+    /// by the shift as well (as this did before) is read as finger movement:
+    /// the shift was applied a second time on the finger's next move, and an
+    /// older page landing under a resting finger threw the reader a whole page
+    /// away (real touches on iOS 18.6, 26.5 and 27.0).
+    func applyFrontShift(_ delta: CGFloat) {
+        guard delta != 0 else { return }
         applyingProgrammaticShift = true
         collectionView.contentOffset.y += delta
         applyingProgrammaticShift = false
         // Re-base the direction baseline: compensation is not user movement.
         scrollPolicy.rememberOffset(collectionView.contentOffset.y)
-        if dragging {
-            // Finger is down: next touch-move would recompute the offset as
-            // (touchDownOffset − translation) and erase our write. Push the
-            // translation baseline by the same delta so the recompute keeps
-            // our shift — the gesture is never cut, the drag stays live.
-            // (offset = touchDownOffset − translation ⇒ to raise offset by
-            // delta we lower translation by delta.)
-            // The gesture baseline must absorb the whole content shift, including
-            // any part UIKit already applied to the offset during the batch.
-            let pan = collectionView.panGestureRecognizer
-            var t = pan.translation(in: collectionView)
-            t.y -= gestureDelta
-            pan.setTranslation(t, in: collectionView)
-        }
     }
 
     /// Run `work` ONLY at true rest; otherwise stash it until the list fully

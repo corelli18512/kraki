@@ -266,7 +266,7 @@ extension ChatPerfListVC {
             collectionView.layoutIfNeeded()
             // Never compensate past the top: short history stays top-aligned.
             let target = max(-collectionView.adjustedContentInset.top, offsetBefore + delta)
-            applyFrontShift(target - collectionView.contentOffset.y, gestureDelta: delta)
+            applyFrontShift(target - collectionView.contentOffset.y)
         }
         updateJumpButtonVisibility()
     }
@@ -364,7 +364,7 @@ extension ChatPerfListVC {
             }
             chatLayout?.pendingUpdateOffsetY = nil
             let drift = collectionView.contentOffset.y - offsetBefore
-            applyFrontShift(delta - drift, gestureDelta: delta)
+            applyFrontShift(delta - drift)
         }
         warmWindow()
         return true
