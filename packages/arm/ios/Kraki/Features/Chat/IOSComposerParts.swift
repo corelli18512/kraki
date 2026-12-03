@@ -4,24 +4,21 @@ import SwiftUI
 /// Pieces of the chat composer (MessageInputView) that the New Session sheet's
 /// composer uses too, so the two always look the same.
 
-/// The composer box: one capsule of plain Liquid Glass.
+/// The composer box's capsule. Before iOS 26 it is filled with material;
+/// from iOS 26 the box itself carries the glass (`iosComposerGlass()`).
 struct IOSComposerGlassBackground: View {
     static let shape = RoundedRectangle(cornerRadius: IOSComposerMetrics.height / 2, style: .continuous)
 
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: Self.shape)
-        } else {
-            Self.shape.fill(.ultraThinMaterial)
-        }
-    }
+    var body: some View { Self.shape.fill(.ultraThinMaterial) }
 }
 
 extension View {
     /// The composer box's Liquid Glass, applied to the box itself rather than
     /// as a sibling background: content inside a glass effect gets its
     /// adaptive foreground, so text stays legible when the glass turns light
-    /// over bright content (a white image) and back.
+    /// over bright content (a white image) and back. Do not go back to a
+    /// sibling `.background { Color.clear.glassEffect(...) }`: that glass
+    /// stayed white after the bright content scrolled away.
     @ViewBuilder
     func iosComposerGlass() -> some View {
         if #available(iOS 26.0, *) {
