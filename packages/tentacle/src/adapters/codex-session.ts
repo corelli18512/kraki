@@ -46,6 +46,22 @@ export function mapCodexModels(data: unknown): ModelDetail[] {
   return out;
 }
 
+/** The model from the user's Codex config (`model` in ~/.codex/config.toml,
+ *  read through `config/read`) leads the list, so apps preselect it. Codex's
+ *  model/list is OpenAI's catalogue even for a custom `model_provider` (a
+ *  relay or Ollama), so a configured model missing from it is added. */
+export function withConfiguredModel(catalog: ModelDetail[], configuredModel: string | undefined): ModelDetail[] {
+  if (!configuredModel) return catalog;
+  const listed = catalog.find((m) => m.id === configuredModel);
+  return [listed ?? { id: configuredModel, name: configuredModel, supportsReasoningEffort: false }, ...catalog.filter((m) => m !== listed)];
+}
+
+/** `model` of a `config/read` result (the effective Codex config). */
+export function configuredCodexModel(result: unknown): string | undefined {
+  const model = (result as { config?: { model?: unknown } } | null)?.config?.model;
+  return typeof model === 'string' && model.trim() ? model.trim() : undefined;
+}
+
 export function makeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }

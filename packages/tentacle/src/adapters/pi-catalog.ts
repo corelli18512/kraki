@@ -29,9 +29,11 @@ export interface PiModelRow {
   reasoning: boolean;
 }
 
-/** Parse the human-readable table output of `pi --list-models`. */
+/** Parse the human-readable table output of `pi --list-models`. Lines
+ *  before the table's header (a warning) are skipped. */
 export function parsePiListModels(stdout: string): PiModelRow[] {
-  const lines = stdout.split('\n').filter(l => l.trim().length > 0);
+  const all = stdout.split('\n').filter(l => l.trim().length > 0);
+  const lines = all.slice(Math.max(0, all.findIndex(l => /^provider\s+model\s/.test(l))));
   const header = lines[0];
   if (!header?.includes('provider')) return [];
 
@@ -73,6 +75,14 @@ export function parseContext(s: string): number {
   if (s.endsWith('M')) return parseInt(s, 10) * 1_000_000;
   const n = parseInt(s, 10);
   return Number.isFinite(n) ? n : 200_000;
+}
+
+/** The `pi --list-models` output that holds the table: stdout, or stderr for
+ *  older Pi releases (the `@mariozechner/pi-coding-agent` package, e.g.
+ *  0.73), which send all non-interactive output there. Parsing only stdout
+ *  reported a working old Pi as "not signed in" (QA p4 F5). */
+export function piListModelsOutput(stdout: string, stderr: string): string {
+  return parsePiListModels(stdout).length === 0 && parsePiListModels(stderr).length > 0 ? stderr : stdout;
 }
 
 /** A cold pi start right after login can exceed this; the adapter retries. */
@@ -133,7 +143,7 @@ export function runPiListModels(cliPath: string, timeoutMs: number): Promise<str
       }
       settled = true;
       clearTimeout(timer);
-      resolve(stdout);
+      resolve(piListModelsOutput(stdout, stderr));
     });
   });
 }

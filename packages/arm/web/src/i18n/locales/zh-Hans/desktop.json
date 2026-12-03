@@ -50,7 +50,18 @@
     "signInExpired": "GitHub 验证码已过期，请重试。",
     "signInCancelled": "已取消 GitHub 登录。",
     "signInUnverified": "无法验证 GitHub 登录，请重试。",
-    "signInUnavailable": "暂不支持在浏览器中登录。"
+    "signInUnavailable": "暂不支持在浏览器中登录。",
+    "appSignInTitle": "登录以使用此窗口",
+    "appSignInMissing": "这台电脑上的 Kraki 已设置好，但它的 GitHub 登录未保存在这台电脑上，此窗口无法用它登录。请使用 GitHub 登录，以便也能使用此窗口。",
+    "appSignInUnusable": "这台电脑上的 Kraki 使用的登录方式此窗口无法使用。请使用 GitHub 登录，以便也能使用此窗口。",
+    "appSignInKeyMissing": "这台电脑上的 Kraki 使用 API 密钥登录，但这台电脑上没有保存该密钥，因此此窗口无法登录。要重新输入密钥，请在终端中运行 `kraki config reset`。也可以改用 GitHub 登录。",
+    "stillConnecting": "仍在连接",
+    "stillConnectingDetail": "此窗口尚未连接到你的账户。请检查网络连接后重试。如果问题持续，请复制诊断信息附在问题报告中。",
+    "copyDiagnostics": "复制诊断信息",
+    "diagnosticsCopied": "已复制诊断信息",
+    "copyDiagnosticsFailed": "无法复制诊断信息。",
+    "restartCliTitle": "在终端中重启 Kraki",
+    "restartCliDetail": "你已登录。从命令行运行的 Kraki 在重启前仍使用之前的登录。请在终端中运行 `kraki restart`，让这台电脑也使用新的登录。"
   },
   "thisPC": {
     "agentsTitle": "这台电脑上的编程 Agent",

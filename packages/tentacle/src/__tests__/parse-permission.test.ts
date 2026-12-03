@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { parsePermission } from '../parse-permission.js';
-import type { PermissionRequest } from '@github/copilot-sdk';
+import type { PermissionRequest } from '@microsoft/copilot-sdk';
 
 // Helper to cast partial objects to PermissionRequest
 const req = (obj: Record<string, unknown>): PermissionRequest => obj as PermissionRequest;
