@@ -1,10 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { acquireDaemonLock } from '../daemon-lock.js';
+import { acquireDaemonLock, removeAbandonedDaemonLock } from '../daemon-lock.js';
 
 let dir: string;
 let lockFile: string;
@@ -139,5 +139,78 @@ describe('acquireDaemonLock', () => {
     writeFileSync(lockFile, `${live}.successor`);
     r.lock.release();
     expect(readFileSync(lockFile, 'utf8')).toBe(`${live}.successor`);
+  });
+});
+
+/**
+ * acquireDaemonLock in a child process with node:fs patched by `prelude`: a
+ * lock that spins never returns, and must not hang this test run.
+ */
+function acquireInChild(prelude: string, opts: string): { result?: Record<string, unknown>; ms?: number; cpuMs?: number; timedOut: boolean } {
+  const mod = resolve(__dirname, '../daemon-lock.ts');
+  const script = `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const LOCK = ${JSON.stringify(lockFile)};
+${prelude}
+syncBuiltinESMExports();
+const { acquireDaemonLock } = await import(${JSON.stringify(mod)});
+const t0 = Date.now();
+const cpu0 = process.cpuUsage();
+const r = await acquireDaemonLock(LOCK, ${opts});
+const cpu = process.cpuUsage(cpu0);
+process.stdout.write(JSON.stringify({ result: 'lock' in r ? { lock: true } : r, ms: Date.now() - t0, cpuMs: (cpu.user + cpu.system) / 1000 }));
+process.exit(0);`;
+  const r = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script],
+    { cwd: resolve(__dirname, '../..'), encoding: 'utf8', timeout: 15_000, killSignal: 'SIGKILL' });
+  if (r.status !== 0) return { timedOut: r.signal === 'SIGKILL' };
+  return { ...JSON.parse(r.stdout), timedOut: false };
+}
+
+describe('acquireDaemonLock never spins (QA 2026-12 p2 review)', () => {
+  it('a lock this user cannot read (left by `sudo kraki start`): refused with one line after the wait, no busy loop', () => {
+    writeFileSync(lockFile, '1.root');
+    const r = acquireInChild(`
+const realRead = fs.readFileSync;
+fs.readFileSync = (p, ...a) => {
+  if (String(p) === LOCK) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+  return realRead(p, ...a);
+};`, '{ waitMs: 600, pollMs: 50 }');
+    expect(r.timedOut).toBe(false);
+    expect(r.result).toEqual({ refused: expect.stringMatching(/^cannot read .*daemon\.lock \(EACCES\); .*sudo/) });
+    expect(String(r.result!.refused)).not.toContain('\n');
+    expect(r.ms).toBeGreaterThanOrEqual(550);
+    expect(r.ms).toBeLessThan(5_000);
+    // Waiting, not spinning.
+    expect(r.cpuMs).toBeLessThan(r.ms! / 2);
+    // Never taken over: it may be a live root daemon's.
+    expect(readFileSync(lockFile, 'utf8')).toBe('1.root');
+  }, 30_000);
+
+  it('Windows: no hard links on this volume (EPERM on a network home): falls back to exclusive create', () => {
+    const r = acquireInChild(`
+Object.defineProperty(process, 'platform', { value: 'win32' });
+fs.linkSync = () => { throw Object.assign(new Error('EPERM: operation not permitted, link'), { code: 'EPERM' }); };`, '{ waitMs: 600, pollMs: 50 }');
+    expect(r.timedOut).toBe(false);
+    expect(r.result).toEqual({ lock: true });
+    expect(readFileSync(lockFile, 'utf8')).toMatch(/^\d+\.[A-Za-z0-9-]+$/);
+  }, 30_000);
+});
+
+describe('removeAbandonedDaemonLock (kraki stop after taskkill /F)', () => {
+  it('removes a lock whose process is gone', () => {
+    writeFileSync(lockFile, '2147483646.dead');
+    removeAbandonedDaemonLock(lockFile);
+    expect(existsSync(lockFile)).toBe(false);
+    expect(existsSync(`${lockFile}.recover`)).toBe(false);
+  });
+
+  it('keeps the lock of a live process', () => {
+    writeFileSync(lockFile, `${process.ppid}.live`);
+    removeAbandonedDaemonLock(lockFile);
+    expect(readFileSync(lockFile, 'utf8')).toBe(`${process.ppid}.live`);
+  });
+
+  it('does nothing without a lock', () => {
+    expect(() => removeAbandonedDaemonLock(lockFile)).not.toThrow();
   });
 });

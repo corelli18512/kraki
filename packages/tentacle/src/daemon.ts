@@ -36,8 +36,10 @@ import {
   loadDaemonSupervisorPid,
   clearDaemonSupervisorPid,
   getDaemonPidPath,
+  getDaemonLockPath,
 } from './config.js';
 import { SUPERVISE_ENV, SUPERVISED_ENV } from './daemon-supervisor.js';
+import { removeAbandonedDaemonLock } from './daemon-lock.js';
 import { getKrakiAppBundlePath, getProcessBundleIdentity, KRAKI_BUNDLE_ID } from './checks.js';
 import { MAC_APP_OWNER } from './managed.js';
 
@@ -245,6 +247,43 @@ export function inspectDaemonProcess(pid: number): DaemonProcessIdentity {
     const trimmed = command.trim();
     const marker = INTERNAL_DAEMON_WORKER_COMMAND.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(?:^|\\s)${marker}(?:\\s|$)`).test(trimmed) ? 'daemon' : 'other';
+  } catch {
+    return 'unknown';
+  }
+}
+
+type RunCommand = (file: string, args: string[]) => string;
+const runCommand: RunCommand = (file, args) => execFileSync(file, args, { encoding: 'utf8', timeout: 5000, windowsHide: true });
+
+/**
+ * Who holds the daemon lock (daemon-lock.ts): inspectDaemonProcess, plus a
+ * look at a PID this user may not signal (EPERM), which it reports as
+ * `unknown`. On Windows that is often an elevated or system process that got
+ * the number of a daemon taskkill ended: a start refused until reboot (QA
+ * 2026-12 p2 review). Windows: its image name (tasklist shows it for every
+ * process); elsewhere its command line (ps shows other users' processes).
+ * Still `unknown` when the image could be a Kraki daemon or cannot be read.
+ */
+export function identifyDaemonLockHolder(
+  pid: number,
+  platform: NodeJS.Platform = process.platform,
+  inspect: (pid: number) => DaemonProcessIdentity = inspectDaemonProcess,
+  run: RunCommand = runCommand,
+): DaemonProcessIdentity {
+  const identity = inspect(pid);
+  if (identity !== 'unknown') return identity;
+  try {
+    if (platform === 'win32') {
+      const row = /^"([^"]+)","(\d+)"/m.exec(run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']));
+      if (!row || Number(row[2]) !== pid) return 'unknown';
+      const image = row[1].toLowerCase();
+      const own = (process.execPath.split(/[\\/]/).pop() ?? '').toLowerCase();
+      return image === 'kraki.exe' || image === own ? 'unknown' : 'other';
+    }
+    const command = run('/bin/ps', ['-p', String(pid), '-o', 'command=']).trim();
+    if (!command) return 'unknown';
+    const marker = INTERNAL_DAEMON_WORKER_COMMAND.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|\\s)${marker}(?:\\s|$)`).test(command) ? 'daemon' : 'other';
   } catch {
     return 'unknown';
   }
@@ -1008,6 +1047,16 @@ export function stopDaemon(
   platform = process.platform,
   uid: number | undefined = process.getuid?.(),
 ): boolean {
+  try {
+    return stopDaemonProcesses(platform, uid);
+  } finally {
+    // Windows ends the daemon with taskkill /F: it cannot remove its lock,
+    // and every later start would otherwise have to take it over.
+    removeAbandonedDaemonLock(getDaemonLockPath());
+  }
+}
+
+function stopDaemonProcesses(platform: NodeJS.Platform, uid: number | undefined): boolean {
   // A `kraki start` daemon runs under a supervisor; stop it first, or it would
   // restart the worker we are about to end (also when the worker is between
   // restarts and has no live PID).

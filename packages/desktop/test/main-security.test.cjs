@@ -415,3 +415,60 @@ test('Take This PC Offline stays offline, also at the next launch, until the use
     assert.equal((await third.state()).offlineByUser, false);
   } finally { rmSync(userData, { recursive: true }); }
 });
+
+// QA 2026-12 p2 review: "Check again" (no agents) and Settings › Restart
+// restarted the daemon of a PC the user had taken offline.
+test('Restart leaves a PC the user took offline offline', async () => {
+  const userData = mkdtempSync(path.join(tmpdir(), 'kraki-offline-restart-'));
+  try {
+    const env = loadMain({ userData });
+    const calls = [];
+    env.context.__builtIn = {
+      available: () => true,
+      state: async () => ({ available: true, owned: true, running: false }),
+      quickState: () => ({ available: true, owned: true, running: false, configured: true }),
+      enable: async () => { calls.push('enable'); },
+      disable: async () => { calls.push('disable'); },
+      restart: async () => { calls.push('restart'); },
+    };
+    vm.runInContext('builtIn = __builtIn', env.context);
+    const event = { sender: env.main.webContents, senderFrame: env.main.webContents.mainFrame };
+    const restart = () => env.handlers.get('kraki:builtin-restart').fn(event);
+
+    assert.equal((await restart()).ok, true);
+    assert.deepEqual(calls, ['restart']);
+
+    await vm.runInContext('goOffline()', env.context);
+    calls.length = 0;
+    assert.equal((await restart()).ok, true);
+    assert.deepEqual(calls, []);
+
+    await vm.runInContext('goOnline()', env.context);
+    calls.length = 0;
+    await restart();
+    assert.deepEqual(calls, ['restart']);
+  } finally { rmSync(userData, { recursive: true }); }
+});
+
+test('Take Offline while going online: the tray shows going offline until it is done', async () => {
+  const env = loadMain();
+  let finishEnable;
+  let finishDisable;
+  env.context.__builtIn = {
+    available: () => true,
+    quickState: () => ({ available: true, owned: true, running: false, configured: true }),
+    enable: () => new Promise((r) => { finishEnable = r; }),
+    disable: () => new Promise((r) => { finishDisable = r; }),
+  };
+  vm.runInContext('builtIn = __builtIn; updateTray = () => {}', env.context);
+  const online = vm.runInContext('goOnline()', env.context);
+  assert.equal(vm.runInContext('transition', env.context), 'starting');
+  const offline = vm.runInContext('goOffline()', env.context);
+  assert.equal(vm.runInContext('transition', env.context), 'stopping');
+  finishEnable();
+  await online;
+  assert.equal(vm.runInContext('transition', env.context), 'stopping');
+  finishDisable();
+  await offline;
+  assert.equal(vm.runInContext('transition', env.context), null);
+});

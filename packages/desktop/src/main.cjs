@@ -287,9 +287,13 @@ function updateTray() {
   }
 }
 
+let presenceChanges = 0;
 async function changePresence(nextTransition, action) {
+  // Take Offline while going online: the cancelled "starting" must not end
+  // the "stopping" shown since.
+  const change = ++presenceChanges;
   transition = nextTransition; updateTray();
-  try { await action(); } finally { transition = null; updateTray(); }
+  try { await action(); } finally { if (change === presenceChanges) { transition = null; updateTray(); } }
 }
 
 /**
@@ -572,7 +576,8 @@ appIpc.handle('kraki:builtin-external-presence', safely(async (_e, action) => {
   try { await settings.exec(pref('externalCliPath') || builtIn.bin, [action]); }
   catch (error) { throw new Error(settings.withCliDetail(i18n.t(`error.external.${action}`), error)); }
 }));
-appIpc.handle('kraki:builtin-restart', safely(() => builtIn.restart()));
+// "Check again" and Settings › Restart: a PC the user took offline stays offline.
+appIpc.handle('kraki:builtin-restart', safely(() => (offlineByUser() ? undefined : builtIn.restart())));
 appIpc.on('kraki:builtin-credentials', (e) => { e.returnValue = builtIn?.credentials() ?? null; });
 appIpc.on('kraki:builtin-open-logs', () => {
   if (!builtIn) return;

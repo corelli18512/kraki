@@ -28,6 +28,8 @@ if (cmd === 'status') {
   }, ms);
 } else if (cmd === '__daemon-worker') {
   fs.appendFileSync(path.join(home, 'spawns'), process.pid + '\\n');
+  // The daemon lock, as the supervisor holds it (packages/tentacle daemon-lock.ts).
+  fs.writeFileSync(path.join(home, 'daemon.lock'), process.pid + '.' + require('node:crypto').randomUUID());
   // A real daemon takes seconds before \`kraki status\` sees it.
   setTimeout(() => {
     fs.writeFileSync(path.join(home, 'daemon.pid'), String(process.pid));
@@ -36,6 +38,48 @@ if (cmd === 'status') {
   setInterval(() => {}, 1000);
 }
 `;
+
+/**
+ * Run `fn` as on Windows: process.platform is win32, and reg, taskkill and
+ * PowerShell are recorded fakes (taskkill /F ends the process at once; the
+ * PowerShell sweep lists `sweep()`'s PIDs as this kraki.exe's daemons).
+ */
+async function asWindows(fn, { sweep = () => [] } = {}) {
+  const cp = require('node:child_process');
+  const realExecFile = cp.execFile;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const calls = [];
+  cp.execFile = (file, args, opts, cb) => {
+    const done = typeof opts === 'function' ? opts : cb;
+    if (file === 'reg' || file === 'taskkill' || file === 'powershell.exe') {
+      calls.push([file, ...args].join(' '));
+      let out = '';
+      if (file === 'taskkill') { try { process.kill(Number(args[1]), 'SIGKILL'); } catch { /* gone */ } }
+      if (file === 'powershell.exe') out = sweep().map((pid) => `${pid}|${process.env.KRAKI_DESKTOP_TENTACLE}|kraki.exe __daemon-worker`).join('\r\n');
+      setTimeout(() => done(null, out, ''), 5);
+      return { pid: 0 };
+    }
+    return realExecFile(file, args, opts, cb);
+  };
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  try {
+    return await fn(calls);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    cp.execFile = realExecFile;
+    delete require.cache[require.resolve('../src/tentacle.cjs')];
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(check, ms = 10_000) {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('timed out');
+    await sleep(25);
+  }
+}
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 function setup(statusMs) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'kraki-desktop-start-'));
@@ -124,4 +168,116 @@ test('Windows: every daemon process of this kraki.exe is found, nothing else', (
     '',
   ].join('\r\n');
   assert.deepEqual(daemonPidsIn(out, bin), [6520, 7756, 12420]);
+});
+
+// QA 2026-12 p2 review: Take This PC Offline while the PC was still going
+// online did not stick: the running enable() re-added the login entry and
+// started the daemon after disable() returned.
+test('taking the PC offline while it is going online: no daemon is started', async () => {
+  const t = setup(400);
+  try {
+    const online = t.builtIn.enable();
+    await sleep(50);
+    await t.builtIn.disable({ keepOwnership: true });
+    await online;
+    await sleep(500);
+    assert.deepEqual(t.spawns(), []);
+  } finally { t.cleanup(); }
+});
+
+test('taking the PC offline just after its daemon was started stops that daemon', async () => {
+  const t = setup(50);
+  try {
+    const online = t.builtIn.enable();
+    // Started, but not yet in status.json.
+    await until(() => t.spawns().length === 1);
+    const [first] = t.spawns();
+    await t.builtIn.disable({ keepOwnership: true });
+    await online;
+    await until(() => !alive(first));
+    assert.equal(t.spawns().length, 1);
+  } finally { t.cleanup(); }
+});
+
+test('bringing the PC online right after taking it offline starts it once', async () => {
+  const t = setup(50);
+  try {
+    await t.builtIn.enable();
+    const off = t.builtIn.disable({ keepOwnership: true });
+    const on = t.builtIn.enable();
+    await Promise.all([off, on]);
+    assert.equal(t.spawns().length, 2);
+    assert.ok(alive(t.spawns()[1]));
+  } finally { t.cleanup(); }
+});
+
+test('Windows: taking the PC offline while it is going online leaves no login entry', async () => {
+  await asWindows(async (calls) => {
+    const t = setup(300);
+    try {
+      const online = t.builtIn.enable();
+      await sleep(50);
+      await t.builtIn.disable({ keepOwnership: true });
+      await online;
+      const runKey = calls.filter((c) => c.includes('Kraki Background'));
+      assert.match(runKey.at(-1), /^reg delete /);
+      assert.deepEqual(t.spawns(), []);
+    } finally { t.cleanup(); }
+  });
+});
+
+test('a status check begun before disable() does not end the one after it', async () => {
+  const t = setup(300);
+  try {
+    const before = t.builtIn.state();
+    await sleep(50);
+    await t.builtIn.disable({ keepOwnership: true });
+    fs.writeFileSync(path.join(t.home, 'status-ms'), '600');
+    const after = t.builtIn.state();
+    await before;
+    // The check after disable() is still running: share it.
+    const again = t.builtIn.state();
+    assert.equal(again, after);
+    await after;
+    assert.equal(t.statusCalls(), 2);
+  } finally { t.cleanup(); }
+});
+
+// QA 2026-12 p2 review: on Windows every stop is taskkill /F, so the daemon
+// never removed its lock, and a start after its PID was reused could refuse.
+test('Windows: taking the PC offline removes the lock of the daemon it ended, without a PowerShell sweep', async () => {
+  await asWindows(async (calls) => {
+    const t = setup(50);
+    try {
+      await t.builtIn.enable();
+      const [daemon] = t.spawns();
+      await until(() => fs.existsSync(path.join(t.home, 'status.json')));
+      await t.builtIn.disable({ keepOwnership: true });
+      assert.ok(!alive(daemon));
+      assert.ok(calls.includes(`taskkill /PID ${daemon} /T /F`));
+      assert.equal(fs.existsSync(path.join(t.home, 'daemon.lock')), false);
+      // The lock names the daemon status.json records: no other to look for.
+      assert.equal(calls.filter((c) => c.startsWith('powershell.exe')).length, 0);
+    } finally { t.cleanup(); }
+  });
+});
+
+test('Windows: a lock naming another live daemon: every daemon is looked for and stopped', async () => {
+  const { spawn } = require('node:child_process');
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  try {
+    await asWindows(async (calls) => {
+      const t = setup(50);
+      try {
+        await t.builtIn.enable();
+        await until(() => fs.existsSync(path.join(t.home, 'status.json')));
+        // Another daemon (started by an older Kraki) holds the lock.
+        fs.writeFileSync(path.join(t.home, 'daemon.lock'), `${other.pid}.other`);
+        await t.builtIn.disable({ keepOwnership: true });
+        assert.equal(calls.filter((c) => c.startsWith('powershell.exe')).length, 1);
+        assert.ok(calls.includes(`taskkill /PID ${other.pid} /T /F`));
+        assert.equal(fs.existsSync(path.join(t.home, 'daemon.lock')), false);
+      } finally { t.cleanup(); }
+    }, { sweep: () => [other.pid] });
+  } finally { try { other.kill('SIGKILL'); } catch { /* gone */ } }
 });

@@ -16,6 +16,11 @@
  *   - after the wait, its PID belongs to a process that is not a Kraki daemon.
  * The take-over itself runs under `daemon.lock.recover`, so two starts that
  * both found the same dead lock cannot remove each other's new one.
+ *
+ * A lock this user cannot read (left by a daemon started with sudo, or by
+ * another user) is never taken over: the start refuses with one line saying
+ * so, after the wait. No path retries without a pause or past the wait: a
+ * start once spun at full CPU forever on such a lock (QA 2026-12 p2 review).
  */
 
 import { linkSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -42,7 +47,8 @@ export interface DaemonLock {
   release: () => void;
 }
 
-export type DaemonLockResult = { lock: DaemonLock } | { heldBy: number };
+/** `refused`: the lock can neither be taken nor attributed to a daemon (one line, for the log). */
+export type DaemonLockResult = { lock: DaemonLock } | { heldBy: number } | { refused: string };
 
 export const DAEMON_LOCK_WAIT_MS = 10_000;
 /** A lock seen without its token (a writer without hard links, mid-write) is
@@ -57,8 +63,11 @@ interface Holder {
   key: string;
   pid: number | null;
   mtimeMs: number;
+  /** The error code when the file exists but cannot be read (EACCES, EPERM). */
+  unreadable?: string;
 }
 
+/** The lock file's holder, or null when there is no lock file. */
 function readHolder(path: string): Holder | null {
   let text: string;
   let mtimeMs: number;
@@ -67,9 +76,15 @@ function readHolder(path: string): Holder | null {
     const st = statSync(path, { bigint: true });
     mtimeMs = Number(st.mtimeMs);
     ino = st.ino;
-    text = readFileSync(path, 'utf8');
   } catch {
     return null;
+  }
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return null;
+    return { key: `x${ino}-${mtimeMs}`, pid: null, mtimeMs, unreadable: code ?? 'unknown error' };
   }
   const token = TOKEN.exec(text);
   if (!token) return { key: `x${ino}-${mtimeMs}`, pid: null, mtimeMs };
@@ -98,7 +113,8 @@ function obviouslyStale(holder: Holder, bootedAt: number, now: number): boolean 
 /**
  * Create `path` holding `token`, or return false if it exists. Written to a
  * private file first and hard-linked into place, so the lock is never seen
- * without its token; exclusive create where hard links are not available.
+ * without its token; exclusive create where hard links are not available
+ * (EPERM on a Windows network home, ENOTSUP, EXDEV).
  */
 function publish(path: string, token: string): boolean {
   const tmp = join(dirname(path), `.${randomUUID()}.lock.tmp`);
@@ -107,9 +123,7 @@ function publish(path: string, token: string): boolean {
     linkSync(tmp, path);
     return true;
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    // Windows: a lock its owner is deleting cannot be created yet.
-    if (code === 'EEXIST' || (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'))) return false;
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
   } finally {
     try { unlinkSync(tmp); } catch { /* gone */ }
   }
@@ -118,6 +132,7 @@ function publish(path: string, token: string): boolean {
     return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
+    // Windows: a lock its owner is deleting cannot be created yet.
     if (code === 'EEXIST' || (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'))) return false;
     throw err;
   }
@@ -141,11 +156,26 @@ function takeOver(path: string, held: Holder, token: string, now: number): void 
   }
 }
 
+/**
+ * Remove the lock at `path` if the process it names is gone. `kraki stop` on
+ * Windows ends the daemon with taskkill /F, which leaves its lock behind.
+ */
+export function removeAbandonedDaemonLock(path: string): void {
+  const held = readHolder(path);
+  if (!held || held.unreadable || held.pid === null || held.pid === process.pid || !pidIsGone(held.pid)) return;
+  takeOver(path, held, `${process.pid}.${randomUUID()}`, Date.now());
+}
+
+function unreadableMessage(path: string, code: string): string {
+  return `cannot read ${path} (${code}); a Kraki daemon started with sudo or by another user may hold it. Stop that daemon, or remove the file if none runs`;
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Take the daemon lock at `path`, waiting up to `waitMs` for a live holder to
- * go away. Returns the lock, or the PID of the daemon that holds it.
+ * go away. Returns the lock, the PID of the daemon that holds it, or why it
+ * can be neither taken nor attributed.
  */
 export async function acquireDaemonLock(path: string, opts: DaemonLockOptions = {}): Promise<DaemonLockResult> {
   const waitMs = opts.waitMs ?? DAEMON_LOCK_WAIT_MS;
@@ -155,6 +185,7 @@ export async function acquireDaemonLock(path: string, opts: DaemonLockOptions = 
   const deadline = Date.now() + waitMs;
   mkdirSync(dirname(path), { recursive: true });
   let identified = false;
+  let vanished = 0;
   for (;;) {
     if (publish(path, token)) {
       return {
@@ -166,9 +197,23 @@ export async function acquireDaemonLock(path: string, opts: DaemonLockOptions = 
       };
     }
     const held = readHolder(path);
-    if (!held) continue; // released just now
     const now = Date.now();
+    if (!held) {
+      // Released just now: try again. Still so, again and again, past the
+      // wait: a lock this start can neither create nor see.
+      if (++vanished >= 10 && now >= deadline) return { refused: `cannot create ${path}` };
+      await sleep(10);
+      continue;
+    }
+    vanished = 0;
+    if (held.unreadable) {
+      if (now >= deadline) return { refused: unreadableMessage(path, held.unreadable) };
+      await sleep(Math.min(pollMs, Math.max(0, deadline - now)));
+      continue;
+    }
     if (obviouslyStale(held, bootedAt, now)) {
+      // A recovery lock that cannot be cleared keeps this from progressing.
+      if (now >= deadline + RECOVER_LOCK_STALE_MS) return { refused: `cannot take over the abandoned lock ${path} (${path}.recover is in the way)` };
       takeOver(path, held, token, now);
       await sleep(10);
       continue;

@@ -17,7 +17,7 @@
 import { applyProcessProxy, trustSystemCertificates } from './proxy.js';
 import chalk from 'chalk';
 import { loadConfig, getConfigPath, getVersion } from './config.js';
-import { INTERNAL_DAEMON_WORKER_COMMAND, INTERNAL_DAEMON_SMOKE_COMMAND, inspectDaemonProcess, prepareDaemonWorkerBootstrap, runDaemonReleaseSmoke } from './daemon.js';
+import { INTERNAL_DAEMON_WORKER_COMMAND, INTERNAL_DAEMON_SMOKE_COMMAND, identifyDaemonLockHolder, prepareDaemonWorkerBootstrap, runDaemonReleaseSmoke } from './daemon.js';
 import { runSetup } from './setup.js';
 import { printStaticBanner } from './banner.js';
 import { hideChildWindowsByDefault } from './windows-hide.js';
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
     // lock for its worker; a worker without one holds it itself.
     const { getLogsDir, getDaemonLockPath, getDaemonSupervisorPidPath } = await import('./config.js');
     const { join } = await import('node:path');
-    const lockOptions = { identify: inspectDaemonProcess };
+    const lockOptions = { identify: (pid: number) => identifyDaemonLockHolder(pid) };
     if ((appManaged || cliSupervised) && !process.env[SUPERVISED_ENV]) {
       const code = await runSupervisor({
         command: process.execPath,
@@ -125,14 +125,18 @@ async function main(): Promise<void> {
     if (!process.env[SUPERVISED_ENV] && (appManaged || !loadManagedBy())) {
       const { acquireDaemonLock } = await import('./daemon-lock.js');
       const held = await acquireDaemonLock(getDaemonLockPath(), lockOptions);
-      if ('heldBy' in held) {
+      if (!('lock' in held)) {
         const { appendFileSync, mkdirSync } = await import('node:fs');
+        const why = 'heldBy' in held
+          ? `another Kraki daemon runs for this home (pid=${held.heldBy}); exiting`
+          : `not starting: ${held.refused}`;
+        if ('refused' in held) process.stderr.write(`kraki: ${why}\n`);
         try {
           mkdirSync(getLogsDir(), { recursive: true });
           appendFileSync(join(getLogsDir(), 'daemon-supervisor.log'),
-            `[${new Date().toISOString()}] worker pid=${process.pid}: another Kraki daemon runs for this home (pid=${held.heldBy}); exiting\n`);
+            `[${new Date().toISOString()}] worker pid=${process.pid}: ${why}\n`);
         } catch { /* best effort */ }
-        process.exit(0);
+        process.exit('heldBy' in held ? 0 : 1);
       }
       process.once('exit', held.lock.release);
     }

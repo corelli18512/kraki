@@ -77,6 +77,10 @@ export async function runSupervisor(opts: SupervisorOptions): Promise<number> {
     log(`another Kraki daemon runs for this home (pid=${held.heldBy}); exiting without starting a worker`);
     return 0;
   }
+  if ('refused' in held) {
+    log(`not starting a worker: ${held.refused}`);
+    return 1;
+  }
   try {
     return await supervise(opts, log);
   } finally {
