@@ -150,6 +150,15 @@ function readFileSafe(file) {
   try { return readFileSync(file, 'utf8').trim(); } catch { return ''; }
 }
 
+/** Kraki's own relays (wss://relay.kraki.chat and its regions), as the
+ *  web app's isOfficialRelay: setup finds the right one by itself. */
+function isOfficialRelay(relay) {
+  try {
+    const url = new URL(relay);
+    return url.protocol === 'wss:' && /(^|\.)kraki\.chat$/i.test(url.hostname);
+  } catch { return false; }
+}
+
 function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
 }
@@ -190,6 +199,9 @@ class BuiltInKraki {
       version: status?.version ?? null,
       configured: !!config,
       signedIn: existsSync(path.join(home, 'github-token')),
+      // How the built-in Kraki signs in (`github_token`, `apikey`, `open`):
+      // the window explains when it cannot use that sign-in.
+      authMethod: config?.authMethod ?? null,
       deviceName: config?.device?.name ?? os.hostname(),
       deviceId: config?.device?.id ?? null,
       relay: config?.relay ?? null,
@@ -203,16 +215,22 @@ class BuiltInKraki {
     };
   }
 
-  /** Credentials the app itself signs in with (same account as the daemon). */
+  /**
+   * Credentials the app itself signs in with: always the built-in Kraki's
+   * own, so the window is the same account as the daemon. `method` is how
+   * the token is sent (`github_token`, or `apikey` for a relay that signs
+   * in with an API key, which the daemon keeps in channel.key).
+   */
   credentials() {
     const home = krakiHome();
     const config = readJson(path.join(home, 'config.json'));
-    let token = null;
-    try { token = readFileSync(path.join(home, 'github-token'), 'utf8').trim() || null; } catch { /* none */ }
     if (!config?.relay) return null;
     // A self-hosted relay without accounts (`--auth open`) needs no token.
-    if (config.authMethod === 'open') return { relay: config.relay, token: null };
-    return token ? { relay: config.relay, token } : null;
+    if (config.authMethod === 'open') return { relay: config.relay, token: null, method: 'open' };
+    const file = config.authMethod === 'apikey' ? 'channel.key' : 'github-token';
+    const token = readFileSafe(path.join(home, file)) || null;
+    if (!token) return null;
+    return { relay: config.relay, token, method: config.authMethod === 'apikey' ? 'apikey' : 'github_token' };
   }
 
   /** A pairing link for a phone (`kraki connect --json`), as Kraki for Mac does. */
@@ -240,10 +258,7 @@ class BuiltInKraki {
     const attempt = this.setupAttempt;
     return refreshRegistryPath().then(() => new Promise((resolve) => {
       if (attempt !== this.setupAttempt) { resolve({ ok: false, code: -1, detail: 'cancelled' }); return; }
-      const args = ['setup', '--json'];
-      if (!useCode) args.push('--oauth');
-      if (deviceName) args.push('--device-name', deviceName);
-      if (forceLogin) args.push('--force-login');
+      const args = this.setupArgs({ deviceName, forceLogin, useCode });
       let done = null;
       const child = streamNdjson(this.bin, args, async (event) => {
         onEvent(event);
@@ -259,6 +274,22 @@ class BuiltInKraki {
       });
       this.setupChild = child;
     }));
+  }
+
+  /**
+   * `kraki setup --json` arguments. A PC set up on a self-hosted relay keeps
+   * it: without `--relay` setup resolves the official relay and signing in
+   * again moved the PC there. (The CLI then signs in with a GitHub code, as
+   * it does for every self-hosted relay.)
+   */
+  setupArgs({ deviceName, forceLogin, useCode } = {}) {
+    const args = ['setup', '--json'];
+    if (!useCode) args.push('--oauth');
+    if (deviceName) args.push('--device-name', deviceName);
+    if (forceLogin) args.push('--force-login');
+    const relay = readJson(path.join(krakiHome(), 'config.json'))?.relay;
+    if (typeof relay === 'string' && relay && !isOfficialRelay(relay)) args.push('--relay', relay);
+    return args;
   }
 
   cancelSetup() {

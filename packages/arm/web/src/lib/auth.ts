@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { desktopCredentials } from './desktop';
+import { desktopCredentials, desktopTokenAuth } from './desktop';
 import { isAcceptableRegionRedirect, type AuthOkMessage } from '@kraki/protocol';
 import type { AppKeyStore } from './e2e';
 import { createLogger, setDebugLogging } from './logger';
@@ -90,7 +90,7 @@ export async function sendAuth(
   if (desktopToken && !pairingToken && !githubCode) {
     send({
       type: 'auth',
-      auth: { method: 'github_token', token: desktopToken },
+      auth: desktopTokenAuth(desktopToken),
       device,
     });
   } else if (pairingToken) {
