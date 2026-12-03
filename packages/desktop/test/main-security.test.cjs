@@ -472,3 +472,32 @@ test('Take Offline while going online: the tray shows going offline until it is 
   await offline;
   assert.equal(vm.runInContext('transition', env.context), null);
 });
+
+// QA win-retest N2: with the window in the tray, its polls ran
+// `kraki status --json` back to back, ~19 a minute, keeping the PC busy.
+test('builtin-state is fresh while the window is looked at or the PC changes, otherwise up to 30 s old', async () => {
+  const env = loadMain();
+  const asked = [];
+  let finishEnable;
+  env.context.__builtIn = {
+    available: () => true,
+    state: async (opts) => { asked.push(opts?.maxAgeMs ?? 0); return { available: true, owned: true, running: true }; },
+    quickState: () => ({ available: true, owned: true, running: true, configured: true }),
+    enable: () => new Promise((r) => { finishEnable = r; }),
+  };
+  vm.runInContext('builtIn = __builtIn; updateTray = () => {}', env.context);
+  const event = { sender: env.main.webContents, senderFrame: env.main.webContents.mainFrame };
+  const state = () => env.handlers.get('kraki:builtin-state').fn(event);
+
+  await state();
+  env.main.isFocused = () => false;
+  await state();
+  env.main.visible = false;
+  await state();
+  const online = vm.runInContext('goOnline()', env.context);
+  await state();
+  finishEnable();
+  await online;
+  await state();
+  assert.deepEqual(asked, [0, 30_000, 30_000, 0, 30_000]);
+});

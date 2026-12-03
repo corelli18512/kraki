@@ -544,9 +544,22 @@ appIpc.handle('kraki:diag-request', (event, req) => {
   if (!win || event.sender !== win.webContents) return { status: 0, body: '' };
   return diagHttp.request((url, init) => net.fetch(url, init), req);
 });
+/**
+ * How old an answer to the window's state polls may be. Each fresh one runs
+ * `kraki status --json`; the window's polls ran ~19 a minute in the tray too,
+ * keeping the PC busy (QA win-retest N2). Fresh while someone works in the
+ * window or the PC is going online or offline; otherwise twice a minute.
+ */
+const BACKGROUND_STATE_MAX_AGE_MS = 30_000;
+function builtInStateMaxAge() {
+  const looking = !!win && !win.isDestroyed() && win.isVisible() && win.isFocused();
+  return looking || transition ? 0 : BACKGROUND_STATE_MAX_AGE_MS;
+}
 // `transition`: the app is bringing the service online (its sessions read
 // "starting" in the window, as on the Mac) or taking it offline.
-appIpc.handle('kraki:builtin-state', async () => (builtIn ? { ...(await builtIn.state()), transition, offlineByUser: offlineByUser() } : null));
+appIpc.handle('kraki:builtin-state', async () => (builtIn
+  ? { ...(await builtIn.state({ maxAgeMs: builtInStateMaxAge() })), transition, offlineByUser: offlineByUser() }
+  : null));
 appIpc.handle('kraki:builtin-agents', async () => builtIn.checkAgents((e) => send('kraki:builtin-agent-event', e)));
 appIpc.handle('kraki:builtin-setup', async (_e, opts) => builtIn.setup({
   deviceName: opts?.deviceName,

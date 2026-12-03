@@ -34,7 +34,7 @@ if (cmd === 'status') {
   // A real daemon takes seconds before \`kraki status\` sees it.
   setTimeout(() => {
     fs.writeFileSync(path.join(home, 'daemon.pid'), String(process.pid));
-    fs.writeFileSync(path.join(home, 'status.json'), JSON.stringify({ pid: process.pid, supervisorPid: process.pid }));
+    fs.writeFileSync(path.join(home, 'status.json'), JSON.stringify({ relayState: 'connected', pid: process.pid, supervisorPid: process.pid }));
   }, 1500);
   setInterval(() => {}, 1000);
 }
@@ -277,6 +277,53 @@ test('Windows: taking the PC offline removes the lock of the daemon it ended, wi
       assert.equal(t.calls.filter((c) => c.startsWith('powershell.exe')).length, 0);
     } finally { t.cleanup(); }
   });
+});
+
+// QA win-retest N4: taskkill /F left status.json saying "connected", with
+// the PIDs of the daemon it had ended.
+test('Windows: after taking the PC offline, status.json no longer names the daemon it ended', async () => {
+  await asWindows(async () => {
+    const t = setup(50);
+    try {
+      await t.builtIn.enable();
+      await until(() => fs.existsSync(path.join(t.home, 'status.json')));
+      await t.builtIn.disable({ keepOwnership: true });
+      assert.equal(fs.existsSync(path.join(t.home, 'status.json')), false);
+    } finally { t.cleanup(); }
+  });
+});
+
+// QA win-retest N2: with the window in the tray, its polls ran
+// `kraki status --json` back to back, ~19 a minute, keeping the PC busy.
+test('an idle app with its window hidden runs at most 2 status checks a minute', async (ctx) => {
+  const t = setup(20);
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  try {
+    // The window's setup step and this PC's presence each poll every 3 s
+    // (main.cjs asks for answers up to 30 s old while nobody looks).
+    for (let second = 0; second <= 60; second += 3) {
+      await Promise.all([t.builtIn.state({ maxAgeMs: 30_000 }), t.builtIn.state({ maxAgeMs: 30_000 })]);
+      ctx.mock.timers.tick(3000);
+    }
+    assert.ok(t.statusCalls() <= 2, `${t.statusCalls()} status checks`);
+    // Looked at: every poll is fresh.
+    const before = t.statusCalls();
+    await t.builtIn.state({ maxAgeMs: 0 });
+    assert.equal(t.statusCalls(), before + 1);
+  } finally { t.cleanup(); }
+});
+
+test('while the PC is going offline, a status poll is fresh', async (ctx) => {
+  const t = setup(20);
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  try {
+    await t.builtIn.state({ maxAgeMs: 30_000 });
+    const before = t.statusCalls();
+    const offline = t.builtIn.disable({ keepOwnership: true });
+    await t.builtIn.state({ maxAgeMs: 30_000 });
+    assert.equal(t.statusCalls(), before + 1);
+    await offline;
+  } finally { t.cleanup(); }
 });
 
 test('Windows: a lock naming another live daemon: every daemon is looked for and stopped', async () => {

@@ -230,12 +230,22 @@ class BuiltInKraki {
    * check runs `kraki status --json`; on a busy PC those took longer than the
    * 3 s between polls and piled up (QA 2026-12 p2 F1: dozens at once).
    * Callers during a check share its answer.
+   *
+   * `maxAgeMs`: the last answer will do if it is no older, unless the PC is
+   * going online or offline. While nobody looks at the window its polls ran
+   * a check back to back, ~19 a minute, keeping a PC busy (QA win-retest N2).
    */
-  state() {
+  state({ maxAgeMs = 0 } = {}) {
+    const last = this.lastState;
+    const changing = this.enabling || this.starting || this.disabling;
+    if (maxAgeMs > 0 && last && !changing && Date.now() - last.at <= maxAgeMs) return Promise.resolve(last.value);
     if (!this.stateInFlight) {
       // disable() drops a check begun before it; that check must not then
       // clear the one after it.
-      const check = this.readState().finally(() => { if (this.stateInFlight === check) this.stateInFlight = null; });
+      const check = this.readState().then((value) => {
+        if (this.stateInFlight === check) this.lastState = { at: Date.now(), value };
+        return value;
+      }).finally(() => { if (this.stateInFlight === check) this.stateInFlight = null; });
       this.stateInFlight = check;
     }
     return this.stateInFlight;
@@ -493,9 +503,16 @@ class BuiltInKraki {
     // start would have to take it over, and could not if its PID was reused.
     const lockFile = path.join(home, 'daemon.lock');
     if (lock && !pidAlive(lock.pid) && readFileSafe(lockFile) === lock.text) rmSync(lockFile, { force: true });
+    // Nor its status.json, which then still said "connected" with the dead
+    // daemon's PIDs (QA win-retest N4). A daemon that stops by itself removes it.
+    const statusFile = path.join(home, 'status.json');
+    const recorded = readJson(statusFile);
+    const recordedPids = [recorded?.pid, recorded?.supervisorPid].filter(valid);
+    if (recordedPids.length > 0 && !recordedPids.some(pidAlive)) rmSync(statusFile, { force: true });
     // What was started or checked before this stop is out of date.
     this.daemonChild = null;
     this.stateInFlight = null;
+    this.lastState = null;
     if (!keepOwnership) rmSync(path.join(krakiHome(), 'managed-by.json'), { force: true });
   }
 
