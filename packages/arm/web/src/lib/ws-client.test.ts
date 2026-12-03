@@ -89,6 +89,7 @@ vi.mock('./e2e', () => ({
     getSigningPublicKey: async () => 'mock-signing-key',
     getPublicKey: async () => 'mock-encryption-key',
   }),
+  clearDeviceKeys: async () => {},
 }));
 
 // Access the mock WebSocket instances

@@ -3,6 +3,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { useStore } from '../hooks/useStore';
+import { i18next } from '../i18n';
 import { DashboardPage } from '../pages/DashboardPage';
 import { SessionPage } from '../pages/SessionPage';
 import { Composer, composerIntent } from '../components/chat/Composer';
@@ -56,6 +57,20 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('button', { name: 'Sign in with GitHub' })).toBeInTheDocument();
     expect(screen.getByText(/^or$/)).toBeInTheDocument();
     expect(screen.getByText('Scan QR Code')).toBeInTheDocument();
+  });
+
+  it('links the privacy policy and terms from the sign-in screen, in the UI language (QA p12 F10/F11)', async () => {
+    useStore.getState().setStatus('awaiting_login');
+    renderWithRoute('/', <DashboardPage />);
+    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', 'https://app.kraki.chat/privacy/');
+    expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', 'https://kraki.chat/terms/');
+    try {
+      await act(async () => { await i18next.changeLanguage('zh-Hans'); });
+      expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute('href', 'https://app.kraki.chat/privacy/#zh');
+      expect(screen.getByRole('link', { name: '服务条款' })).toHaveAttribute('href', 'https://kraki.chat/terms/#zh');
+    } finally {
+      await act(async () => { await i18next.changeLanguage('en'); });
+    }
   });
 
   it('says github.com is unreachable instead of sending the browser to an error page (K-324)', async () => {

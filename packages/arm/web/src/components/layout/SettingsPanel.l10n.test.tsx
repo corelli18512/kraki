@@ -103,4 +103,15 @@ describe('SettingsPanel localization', () => {
     expect(screen.getByRole('link', { name: /GitHub 运行 ID/ })).toHaveTextContent('123 · 第 2 次尝试');
     expect(screen.getByRole('link', { name: /源代码提交/ })).toHaveAttribute('href', `https://github.com/corelli18512/kraki/commit/${'a'.repeat(40)}`);
   });
+
+  it('opens the privacy policy and terms in the language the app is shown in (QA p12 F10/F11)', async () => {
+    const user = userEvent.setup();
+    render(<SettingsPanel open onClose={vi.fn()} />);
+    await user.click(screen.getByRole('tab', { name: 'About' }));
+    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', 'https://app.kraki.chat/privacy/');
+    expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', 'https://kraki.chat/terms/');
+    await chinese();
+    expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute('href', 'https://app.kraki.chat/privacy/#zh');
+    expect(screen.getByRole('link', { name: '服务条款' })).toHaveAttribute('href', 'https://kraki.chat/terms/#zh');
+  });
 });

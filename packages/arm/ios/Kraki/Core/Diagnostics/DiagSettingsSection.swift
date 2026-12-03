@@ -15,8 +15,11 @@ struct DiagSettingsSection: View {
         #else
         Section {
             Toggle("Share Performance Data", isOn: $enabled)
-            if let url = URL(string: "https://app.kraki.chat/privacy/") {
+            if let url = LegalPage.privacyPolicy.url() {
                 Link("Privacy Policy", destination: url)
+            }
+            if let url = LegalPage.termsOfService.url() {
+                Link("Terms of Service", destination: url)
             }
         } header: {
             Text("Privacy")

@@ -21,6 +21,43 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(zh.localizedString(forKey: "NSMicrophoneUsageDescription", value: nil, table: "InfoPlist").contains("语音"), true)
     }
 
+    /// P12 F3: Apple never falls back from zh-Hant to zh-Hans, so an iPhone or
+    /// Mac set only to 繁體中文 showed English. Until Traditional Chinese is
+    /// translated the build ships the Simplified strings as zh-Hant too.
+    func testTraditionalChineseDevicesGetTheChineseStrings() throws {
+        let shipped = Bundle.main.localizations
+        for preferences in [["zh-Hant-HK"], ["zh-Hant-TW"], ["zh-Hant-MO"], ["zh-HK"], ["zh-Hant-HK", "en-HK"]] {
+            XCTAssertEqual(Bundle.preferredLocalizations(from: shipped, forPreferences: preferences).first, "zh-Hant",
+                           "\(preferences) in \(shipped)")
+        }
+        XCTAssertEqual(Bundle.preferredLocalizations(from: shipped, forPreferences: ["zh-Hans-CN"]).first, "zh-Hans")
+        XCTAssertEqual(Bundle.preferredLocalizations(from: shipped, forPreferences: ["ja-JP"]).first, "en")
+
+        let hant = try bundle("zh-Hant")
+        XCTAssertEqual(hant.localizedString(forKey: "Language", value: nil, table: nil), "语言")
+        XCTAssertEqual(hant.localizedString(forKey: "%lldm ago", value: nil, table: nil), "%lld 分钟前")
+        XCTAssertTrue(hant.localizedString(forKey: "NSMicrophoneUsageDescription", value: nil, table: "InfoPlist").contains("语音"))
+        // Settings › Language names what the app shows: Simplified Chinese.
+        XCTAssertEqual(AppLanguage(localization: "zh-Hant"), .simplifiedChinese)
+        XCTAssertEqual(AppLanguage(localization: "en"), .english)
+        #if os(iOS)
+        // Notification text falls back to the extension's own strings.
+        let plugIns = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+        let notification = plugIns.appendingPathComponent("KrakiNotification.appex/zh-Hant.lproj/Localizable.strings")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: notification.path), notification.path)
+        #endif
+    }
+
+    /// P12 F10/F11: the privacy policy and terms open at the section in the
+    /// app's language (both pages hold English, then Chinese at `#zh`).
+    func testLegalPagesOpenInTheAppLanguage() throws {
+        XCTAssertEqual(LegalPage.privacyPolicy.url(in: .english)?.absoluteString, "https://app.kraki.chat/privacy/")
+        XCTAssertEqual(LegalPage.privacyPolicy.url(in: .simplifiedChinese)?.absoluteString, "https://app.kraki.chat/privacy/#zh")
+        XCTAssertEqual(LegalPage.termsOfService.url(in: .english)?.absoluteString, "https://kraki.chat/terms/")
+        XCTAssertEqual(LegalPage.termsOfService.url(in: .simplifiedChinese)?.absoluteString, "https://kraki.chat/terms/#zh")
+        XCTAssertEqual(try bundle("zh-Hans").localizedString(forKey: "Terms of Service", value: nil, table: nil), "服务条款")
+    }
+
     /// The test schemes pin English (project.yml `language: en`); tests that
     /// assert copy rely on it even on a zh-Hans Mac or simulator.
     func testTestHostRunsInEnglish() {

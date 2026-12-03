@@ -77,6 +77,7 @@ const initialState = {
   reconnectAttempts: 0,
   nextReconnectDelayMs: null,
   user: null,
+  accountUserId: null as string | null,
   sessions: new Map<string, WebSessionSummary>(),
   devices: new Map<string, DeviceSummary>(),
   presenceKnown: false,
@@ -122,7 +123,7 @@ const initialState = {
 /** The localStorage key of the persisted store. */
 const STORE_KEY = 'kraki-store';
 
-type PersistedStore = Pick<Store, 'sessions' | 'devices' | 'unreadCount' | 'pinnedSessions' | 'sessionModes' | 'sessionPreviews' | 'drafts'>;
+type PersistedStore = Pick<Store, 'sessions' | 'devices' | 'unreadCount' | 'pinnedSessions' | 'sessionModes' | 'sessionPreviews' | 'drafts' | 'accountUserId'>;
 
 const PERSISTED_MAPS = ['sessions', 'devices', 'unreadCount', 'sessionModes', 'sessionPreviews', 'drafts'] as const;
 
@@ -142,6 +143,7 @@ export function mergePersistedStore(persisted: unknown, current: Store): Store {
   else if (Array.isArray(pinned)) next.pinnedSessions = new Set(pinned.filter((id): id is string => typeof id === 'string'));
   // An old persisted snapshot may hold non-text titles (K-005).
   if (next.sessions) next.sessions = new Map([...next.sessions].map(([id, session]) => [id, withTextTitles(session)]));
+  if (typeof saved.accountUserId === 'string') next.accountUserId = saved.accountUserId;
   return { ...current, ...next };
 }
 
@@ -296,6 +298,8 @@ export const useStore = create<Store>()(persist((set, get) => ({
   setAuth: (deviceId) => set({ deviceId }),
 
   setUser: (user) => set({ user }),
+
+  setAccountUserId: (accountUserId) => set({ accountUserId }),
 
   setReconnectState: (attempts, nextDelayMs) =>
     set({
@@ -1061,6 +1065,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
     sessionModes: state.sessionModes,
     sessionPreviews: state.sessionPreviews,
     drafts: state.drafts,
+    accountUserId: state.accountUserId,
     // messages are stored in IndexedDB, not localStorage
   }),
 }));
