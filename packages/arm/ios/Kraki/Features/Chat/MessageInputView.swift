@@ -452,6 +452,15 @@ struct MessageInputView: View {
                 // the box is easing taller.
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: voice.rawText) { _, _ in proxy.scrollTo("transcript", anchor: .bottom) }
+                // On the glass the offset is not kept at the bottom while the
+                // viewport eases taller, so follow the newest words while either
+                // the text or the viewport grows.
+                .onScrollGeometryChange(for: CGSize.self) {
+                    CGSize(width: $0.contentSize.height, height: $0.containerSize.height)
+                } action: { old, new in
+                    guard new.width > old.width || new.height > old.height else { return }
+                    proxy.scrollTo("transcript", anchor: .bottom)
+                }
                 // Text scrolled out of view above / below: that edge fades.
                 .onScrollGeometryChange(for: IOSScrollEdges.self) { IOSScrollEdges($0) } action: { _, edges in
                     transcriptEdges = edges

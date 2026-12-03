@@ -154,16 +154,27 @@ struct IOSNewSessionComposer: View {
     }
 
     private var transcript: some View {
-        ScrollView {
-            IOSVoiceLiveTranscript(preview: voice.preview, state: controller.state)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 4)
+        ScrollViewReader { proxy in
+            ScrollView {
+                IOSVoiceLiveTranscript(preview: voice.preview, state: controller.state)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+                    .id("transcript")
+            }
+            .frame(maxHeight: Self.transcriptMaxHeight)
+            .fixedSize(horizontal: false, vertical: true)
+            .defaultScrollAnchor(.bottom)
+            // On the glass the offset is not kept at the bottom while the
+            // viewport eases taller (see MessageInputView's transcript).
+            .onScrollGeometryChange(for: CGSize.self) {
+                CGSize(width: $0.contentSize.height, height: $0.containerSize.height)
+            } action: { old, new in
+                guard new.width > old.width || new.height > old.height else { return }
+                proxy.scrollTo("transcript", anchor: .bottom)
+            }
         }
-        .frame(maxHeight: Self.transcriptMaxHeight)
-        .fixedSize(horizontal: false, vertical: true)
-        .defaultScrollAnchor(.bottom)
     }
 
     private func startVoice() {
