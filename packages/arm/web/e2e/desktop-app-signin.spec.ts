@@ -48,6 +48,41 @@ test.describe('Kraki for Windows: the built-in Kraki\'s sign-in', () => {
     await expect(page.getByText('Connecting…')).toHaveCount(0);
   });
 
+  // Review of #701 (P2-1): the window's own "Connecting…" is the dashboard's
+  // (setup is gone once it has a sign-in), so the timeout belongs there.
+  test('auth sent, no auth_ok for 20 s: the window says it is still connecting, with Try Again, Show Logs and Copy Diagnostics', async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await mockDesktop(page, { relay: server.url, authMethod: 'github_token', credentials: { relay: server.url, token: 'gho_pc', method: 'github_token' } });
+    const first = server.waitForConnection().then(async (ws) => ({ ws, msg: await server.waitForMessage(ws) }));
+    await page.goto('/');
+    const { msg } = await first;
+    expect(msg.type).toBe('auth');
+    // The relay never answers.
+    await expect(page.getByTestId('desktop-setup')).toHaveCount(0);
+    await expect(page.getByTestId('desktop-connecting')).toBeVisible();
+    await expect(page.getByText('Still connecting')).toHaveCount(0);
+    await expect(page.getByText('Still connecting')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Show Logs' })).toBeVisible();
+    await page.getByRole('button', { name: 'Copy Diagnostics' }).click();
+    await expect(page.getByRole('button', { name: 'Diagnostics copied' })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain('Waiting for: the relay connection');
+    expect(copied).toContain('Window sign-in: github_token');
+    expect(copied).toContain('Connection: connecting');
+    expect(copied).not.toContain('gho_pc');
+    // Try Again signs in again on a new connection, and waits again.
+    const retry = server.waitForConnection().then(async (ws) => ({ ws, msg: await server.waitForMessage(ws) }));
+    await page.getByRole('button', { name: 'Try Again' }).click();
+    const again = await retry;
+    expect(again.msg.type).toBe('auth');
+    await expect(page.getByText('Still connecting')).toHaveCount(0);
+    await expect(page.getByTestId('desktop-connecting')).toBeVisible();
+    server.sendAuthOk(again.ws, { devices: [] });
+    await expect(page.getByTestId('desktop-connecting')).toHaveCount(0);
+  });
+
   test('no sign-in the window can use: says why, offers GitHub or a code and Copy Diagnostics', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.setViewportSize({ width: 1100, height: 700 });

@@ -150,6 +150,15 @@ function readFileSafe(file) {
   try { return readFileSync(file, 'utf8').trim(); } catch { return ''; }
 }
 
+/** Kraki's own relays (wss://relay.kraki.chat and its regions), as the
+ *  web app's isOfficialRelay: setup finds the right one by itself. */
+function isOfficialRelay(relay) {
+  try {
+    const url = new URL(relay);
+    return url.protocol === 'wss:' && /(^|\.)kraki\.chat$/i.test(url.hostname);
+  } catch { return false; }
+}
+
 function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
 }
@@ -249,10 +258,7 @@ class BuiltInKraki {
     const attempt = this.setupAttempt;
     return refreshRegistryPath().then(() => new Promise((resolve) => {
       if (attempt !== this.setupAttempt) { resolve({ ok: false, code: -1, detail: 'cancelled' }); return; }
-      const args = ['setup', '--json'];
-      if (!useCode) args.push('--oauth');
-      if (deviceName) args.push('--device-name', deviceName);
-      if (forceLogin) args.push('--force-login');
+      const args = this.setupArgs({ deviceName, forceLogin, useCode });
       let done = null;
       const child = streamNdjson(this.bin, args, async (event) => {
         onEvent(event);
@@ -268,6 +274,22 @@ class BuiltInKraki {
       });
       this.setupChild = child;
     }));
+  }
+
+  /**
+   * `kraki setup --json` arguments. A PC set up on a self-hosted relay keeps
+   * it: without `--relay` setup resolves the official relay and signing in
+   * again moved the PC there. (The CLI then signs in with a GitHub code, as
+   * it does for every self-hosted relay.)
+   */
+  setupArgs({ deviceName, forceLogin, useCode } = {}) {
+    const args = ['setup', '--json'];
+    if (!useCode) args.push('--oauth');
+    if (deviceName) args.push('--device-name', deviceName);
+    if (forceLogin) args.push('--force-login');
+    const relay = readJson(path.join(krakiHome(), 'config.json'))?.relay;
+    if (typeof relay === 'string' && relay && !isOfficialRelay(relay)) args.push('--relay', relay);
+    return args;
   }
 
   cancelSetup() {

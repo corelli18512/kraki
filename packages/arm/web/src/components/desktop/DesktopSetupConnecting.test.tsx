@@ -6,7 +6,7 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CONNECT_TIMEOUT_MS, DesktopSetup } from './DesktopSetup';
+import { CONNECT_TIMEOUT_MS, DesktopConnecting, DesktopSetup } from './DesktopSetup';
 import { wsClient } from '../../lib/ws-client';
 import type { BuiltInBridge, BuiltInState } from '../../lib/desktop';
 
@@ -67,20 +67,31 @@ it('a built-in Kraki the window cannot sign in with says why, offers sign-in and
   expect(b.setup).toHaveBeenCalledWith({ forceLogin: true, useCode: false }, expect.any(Function));
 });
 
-it('names a sign-in method the window cannot use', async () => {
-  render(<DesktopSetup builtIn={bridge({ ...SIGNED_IN, authMethod: 'challenge' })} />);
-  expect(await screen.findByText(/signs in with a method this window can't use \(challenge\)/)).toBeInTheDocument();
+// Review of #701 (P2-2): an API-key PC whose key file is gone was told it
+// signs in "with a method this window can't use (apikey)".
+it('an API-key PC without its key says the key is missing and how to enter it again, in plain words', async () => {
+  render(<DesktopSetup builtIn={bridge({ ...SIGNED_IN, authMethod: 'apikey' })} />);
+  const detail = await screen.findByText(/signs in with an API key, but the key isn't saved on this PC/);
+  expect(detail.textContent).toContain('run `kraki config reset` in a terminal');
+  expect(detail.textContent).not.toContain('(apikey)');
+  expect(screen.queryByText(/can't use \(/)).toBeNull();
 });
 
-// Connects (mocked), which marks the built-in Kraki's sign-in as tried for
-// later mounts in this module: keep it after the tests that never connect.
-it('"Connecting…" turns into an explanation with Try Again, Show Logs and Copy Diagnostics after a timeout', async () => {
+it('another sign-in the window cannot use is not named by its raw method', async () => {
+  render(<DesktopSetup builtIn={bridge({ ...SIGNED_IN, authMethod: 'challenge' })} />);
+  const detail = await screen.findByText(/uses a sign-in this window can't use/);
+  expect(detail.textContent).not.toContain('challenge');
+});
+
+// Review of #701 (P2-1): the window waits on the dashboard's "Connecting…"
+// (setup is gone once it has a sign-in), so the timeout lives there.
+it('DesktopConnecting: "Connecting…" turns into an explanation with Try Again, Show Logs and Copy Diagnostics after a timeout', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const connect = vi.spyOn(wsClient, 'connectWithDesktopCredentials').mockReturnValue(true);
   const b = bridge({ ...SIGNED_IN, signedIn: true });
-  render(<DesktopSetup builtIn={b} />);
-  expect(await screen.findByText('Connecting…')).toBeInTheDocument();
-  expect(connect).toHaveBeenCalledTimes(1);
+  render(<DesktopConnecting builtIn={b} />);
+  expect(screen.getByText('Connecting…')).toBeInTheDocument();
+  expect(connect).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(CONNECT_TIMEOUT_MS - 1000); });
   expect(screen.queryByTestId('desktop-connect-timeout')).toBeNull();
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
@@ -90,10 +101,16 @@ it('"Connecting…" turns into an explanation with Try Again, Show Logs and Copy
   fireEvent.click(screen.getByTestId('desktop-copy-diagnostics'));
   await act(async () => {});
   expect(copied[0]).toContain('Waiting for: the relay connection');
+  expect(copied[0]).toContain('Built-in Kraki: configured yes, owned yes, running yes');
   fireEvent.click(screen.getByText('Try Again'));
   await act(async () => {});
-  expect(connect).toHaveBeenCalledTimes(2);
+  expect(connect).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Connecting…')).toBeInTheDocument();
+  // And waits the whole time again before saying it is stuck.
+  await act(async () => { await vi.advanceTimersByTimeAsync(CONNECT_TIMEOUT_MS - 1000); });
+  expect(screen.queryByTestId('desktop-connect-timeout')).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(screen.getByText('Still connecting')).toBeInTheDocument();
 });
 
 it('diagnostics name the window\'s sign-in method, never its key', async () => {

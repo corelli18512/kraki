@@ -49,3 +49,34 @@ test('credentials: open relays need no token; no config means none', () => {
   });
   withHome({}, (kraki) => assert.equal(kraki.credentials(), null));
 });
+
+// Review of #701 (P2-3): signing in again from the window ran `kraki setup`
+// without --relay, which moved a self-hosted PC to the official relay.
+const relayConfig = (relay) => JSON.stringify({ relay, authMethod: 'apikey', device: { name: 'PC', id: 'dev_1' } });
+
+test('setupArgs: signing in again keeps a self-hosted relay', () => {
+  withHome({ 'config.json': relayConfig('wss://kraki.example.com') }, (kraki) => {
+    assert.deepEqual(kraki.setupArgs({ forceLogin: true }), ['setup', '--json', '--oauth', '--force-login', '--relay', 'wss://kraki.example.com']);
+    assert.deepEqual(kraki.setupArgs({ forceLogin: true, useCode: true }), ['setup', '--json', '--force-login', '--relay', 'wss://kraki.example.com']);
+  });
+  withHome({ 'config.json': relayConfig('ws://192.168.1.20:4000') }, (kraki) => {
+    assert.ok(kraki.setupArgs({}).join(' ').endsWith('--relay ws://192.168.1.20:4000'));
+  });
+});
+
+test('setupArgs: the official relay and a first setup let setup find the relay', () => {
+  for (const relay of ['wss://relay.kraki.chat', 'wss://us.relay.kraki.chat']) {
+    withHome({ 'config.json': relayConfig(relay) }, (kraki) => {
+      assert.deepEqual(kraki.setupArgs({ forceLogin: true }), ['setup', '--json', '--oauth', '--force-login']);
+    });
+  }
+  withHome({}, (kraki) => {
+    assert.deepEqual(kraki.setupArgs({ deviceName: 'PC' }), ['setup', '--json', '--oauth', '--device-name', 'PC']);
+  });
+  // Not Kraki's: a look-alike host, or Kraki's host without TLS.
+  for (const relay of ['wss://relay.kraki.chat.example.com', 'ws://relay.kraki.chat']) {
+    withHome({ 'config.json': relayConfig(relay) }, (kraki) => {
+      assert.ok(kraki.setupArgs({}).includes('--relay'), relay);
+    });
+  }
+});
