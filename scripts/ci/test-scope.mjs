@@ -62,6 +62,23 @@ export function testScope(paths, full = false) {
   return scope;
 }
 
+/**
+ * Dependency-bot PRs skip the Xcode jobs (iOS, Mac GUI, network resilience).
+ * Dependabot rebases its PRs after main moves, and almost every one touches
+ * pnpm-lock.yaml, so each merge used to queue ~3 Xcode jobs per open bot PR
+ * on the shared macOS runners and stall the human PRs behind them. These
+ * bumps cannot change Swift sources; main runs every check once they merge.
+ * A bot PR that touches the iOS tree itself keeps its native coverage.
+ */
+export function forDependencyBot(scope, paths) {
+  if (paths?.some(path => path.startsWith('packages/arm/ios/'))) return scope;
+  return { ...scope, native: false, resilience: false };
+}
+
+export function isDependencyBotPR(event) {
+  return event.pull_request?.user?.login === 'dependabot[bot]';
+}
+
 export function changedPaths(event, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
   if (event.pull_request) {
     const { base, head } = event.pull_request;
@@ -80,6 +97,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const full = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
     const paths = full ? [] : changedPaths(event);
     scope = testScope(paths ?? [], full || paths === null);
+    if (!full && isDependencyBotPR(event)) scope = forDependencyBot(scope, paths);
   } catch (error) {
     // Missing history must broaden coverage rather than silently skip tests.
     console.warn('Unable to determine changed files; running all routine checks:', error.message);

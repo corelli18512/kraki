@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { changedPaths, testScope } from './test-scope.mjs';
+import { changedPaths, forDependencyBot, isDependencyBotPR, testScope } from './test-scope.mjs';
 
 const none = { typescript: false, native: false, binary: false, resilience: false };
 const all = { typescript: true, native: true, binary: true, resilience: true };
@@ -57,6 +57,18 @@ test('PR routing includes earlier commits and deleted paths, preserving spaces',
     return 'packages/arm/ios/deleted file.swift\0README.md\0';
   });
   assert.deepEqual(testScope(paths), native);
+});
+test('dependency-bot PRs skip the Xcode jobs but keep TypeScript and binary checks', () => {
+  const event = { pull_request: { user: { login: 'dependabot[bot]' } } };
+  assert.equal(isDependencyBotPR(event), true);
+  assert.equal(isDependencyBotPR({ pull_request: { user: { login: 'corelli18512' } } }), false);
+  assert.equal(isDependencyBotPR({ before: 'a', after: 'b' }), false);
+  const lockfile = ['pnpm-lock.yaml', 'packages/tentacle/package.json'];
+  assert.deepEqual(forDependencyBot(testScope(lockfile), lockfile), { ...all, native: false, resilience: false });
+});
+test('dependency-bot PRs that touch the iOS tree keep native coverage', () => {
+  const paths = ['pnpm-lock.yaml', 'packages/arm/ios/Kraki.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'];
+  assert.deepEqual(forDependencyBot(testScope(paths), paths), all);
 });
 test('main push uses before/after range', () => {
   assert.deepEqual(changedPaths({ before: 'a', after: 'b' }, args => {
