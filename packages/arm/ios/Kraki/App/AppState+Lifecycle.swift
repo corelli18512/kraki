@@ -214,6 +214,18 @@ extension AppState {
         sessionSubscriptionController = SessionSubscriptionController(host: self)
     }
 
+    /// Another account signed in on this device: drop the previous
+    /// account's sessions, drafts, devices, cached conversations and unsent
+    /// messages, as sign-out does, keeping the new sign-in's credentials.
+    func clearPreviousAccountData() {
+        iosVoiceComposer.discard()
+        commandSender?.reset()
+        messageProvider?.clear()
+        sessionStore.reset()
+        deviceStore.reset()
+        messageStore.reset()
+    }
+
     /// Called when the app returns to foreground. Reset backoff and
     /// kick a fresh connect immediately so the user doesn't have to
     /// wait out a long backoff timer that started in the background.

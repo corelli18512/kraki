@@ -1,6 +1,6 @@
 /** Copilot session events → Kraki: messages, deltas, tools, subagents, compaction, idle, errors (wireEvents). */
 
-import type { CopilotSession } from '@github/copilot-sdk';
+import type { CopilotSession } from '@microsoft/copilot-sdk';
 import { canonicalArtifactToolName } from './tool-name.js';
 import type { CopilotAdapter } from './copilot.js';
 import { touchSession } from './copilot-eviction.js';

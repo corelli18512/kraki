@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../hooks/useStore';
 import type { BuiltInBridge, BuiltInState } from './desktop';
-import { RELAY_DOWN_GRACE_MS, THIS_PC_POLL_MS, nextThisPCPresence, thisPCComingOnline, watchThisPCPresence } from './this-pc-presence';
+import { RELAY_DOWN_GRACE_MS, THIS_PC_POLL_MS, nextThisPCPresence, thisPCComingOnline, thisPCOfflineByUserId, watchThisPCPresence } from './this-pc-presence';
 
 const base: BuiltInState = {
   available: true, version: '1', configured: true, signedIn: true, deviceName: 'PC', deviceId: 'pc',
@@ -52,5 +52,37 @@ describe('this PC coming online', () => {
     expect(useStore.getState().thisPCStartingId).toBeNull();
     stop();
     expect(useStore.getState().thisPCStartingId).toBeNull();
+  });
+});
+
+// QA win-retest N3: the composer offers "Bring This PC Online" while the
+// user has this PC taken offline.
+describe('this PC taken offline by the user', () => {
+  it('only while owned, offline by the user, not running and not going online', () => {
+    const off = { ...base, running: false, relayState: null, offlineByUser: true };
+    expect(thisPCOfflineByUserId(off)).toBe('pc');
+    expect(thisPCOfflineByUserId({ ...off, offlineByUser: false })).toBeNull();
+    expect(thisPCOfflineByUserId({ ...off, offlineByUser: undefined })).toBeNull(); // older shells
+    expect(thisPCOfflineByUserId({ ...off, owned: false })).toBeNull();
+    expect(thisPCOfflineByUserId({ ...off, running: true })).toBeNull();
+    expect(thisPCOfflineByUserId({ ...off, transition: 'starting' })).toBeNull();
+    expect(thisPCOfflineByUserId(null)).toBeNull();
+  });
+
+  it('keeps thisPCOfflineByUserId in the store while polled, and clears it when stopped', async () => {
+    vi.useFakeTimers();
+    let state: BuiltInState & { transition?: 'starting' | null } = { ...base, running: false, relayState: null, offlineByUser: true };
+    const builtIn = { state: vi.fn(async () => state) } as unknown as BuiltInBridge;
+    const stop = watchThisPCPresence(builtIn, THIS_PC_POLL_MS, () => Date.now());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useStore.getState().thisPCOfflineByUserId).toBe('pc');
+    state = { ...state, offlineByUser: false, transition: 'starting' };
+    await vi.advanceTimersByTimeAsync(THIS_PC_POLL_MS);
+    expect(useStore.getState().thisPCOfflineByUserId).toBeNull();
+    state = { ...state, offlineByUser: true, transition: null };
+    await vi.advanceTimersByTimeAsync(THIS_PC_POLL_MS);
+    expect(useStore.getState().thisPCOfflineByUserId).toBe('pc');
+    stop();
+    expect(useStore.getState().thisPCOfflineByUserId).toBeNull();
   });
 });

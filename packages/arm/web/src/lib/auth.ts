@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { desktopCredentials } from './desktop';
+import { desktopCredentials, desktopTokenAuth } from './desktop';
 import { isAcceptableRegionRedirect, type AuthOkMessage } from '@kraki/protocol';
 import type { AppKeyStore } from './e2e';
 import { createLogger, setDebugLogging } from './logger';
@@ -90,7 +90,7 @@ export async function sendAuth(
   if (desktopToken && !pairingToken && !githubCode) {
     send({
       type: 'auth',
-      auth: { method: 'github_token', token: desktopToken },
+      auth: desktopTokenAuth(desktopToken),
       device,
     });
   } else if (pairingToken) {
@@ -170,6 +170,18 @@ export async function handleAuthChallenge(
   }
 }
 
+/** Whether the data this browser holds belongs to another account than the
+ *  one that just signed in. Unknown ownership (saved by an older build) counts
+ *  as foreign unless this is the sign-in of the device that saved it; a
+ *  browser holding nothing has nothing to clear (a first sign-in). */
+export function holdsAnotherAccountsData(userId: string, deviceId: string, previousDeviceId: string | undefined): boolean {
+  const state = getStore();
+  if (state.accountUserId !== null) return state.accountUserId !== userId;
+  if (deviceId === previousDeviceId) return false;
+  return state.sessions.size > 0 || state.drafts.size > 0 || state.devices.size > 0 || state.unreadCount.size > 0
+    || state.sessionPreviews.size > 0 || state.pinnedSessions.size > 0 || state.sessionModes.size > 0;
+}
+
 /** Process auth_ok: populate store, save device, drain encrypted queue. */
 export function processAuthOk(
   msg: AuthOkMessage,
@@ -179,8 +191,22 @@ export function processAuthOk(
     drainEncryptedQueue: () => void;
     /** This PC's Tentacle that greeted this app on a local link still up. */
     greetingStandsFor?: string;
+    /** The device this browser signed in as before this sign-in, if any. */
+    previousDeviceId?: string;
+    /** Wipe the previous account's local data (as signing out does). */
+    clearAccountData: () => void;
   },
 ): void {
+  const userId = msg.user?.id;
+  if (userId) {
+    // Another account signed in on this browser (a shared computer): the
+    // previous account's drafts, sessions and cached conversations go first.
+    if (holdsAnotherAccountsData(userId, msg.deviceId, deps.previousDeviceId)) {
+      logger.warn('Another account signed in on this browser; clearing the previous account\'s local data');
+      deps.clearAccountData();
+    }
+    getStore().setAccountUserId(userId);
+  }
   const store = getStore();
   store.setStatus('connected');
   store.setReconnectState(0, null);
@@ -211,6 +237,13 @@ export function processAuthOk(
   applyAccountChannel(msg.user?.preferences);
 }
 
+/** Auth errors that mean this device no longer belongs to an account: removed
+ *  from it (`unknown_device`, `device_not_found`) or its account is gone
+ *  (`user_not_found`). The Head's own list of device verdicts
+ *  (edge-auth-cache `isDeviceRejection`), less `wrong_region` (the device is
+ *  fine, just elsewhere); `account_deleted` is handled before this. */
+const DEVICE_NOT_IN_ACCOUNT = new Set(['unknown_device', 'device_not_found', 'user_not_found']);
+
 /** Process auth_error: return to login page with error message. */
 export function processAuthError(
   authError: { code?: string; redirect?: string; deviceId?: string; message?: string },
@@ -225,6 +258,9 @@ export function processAuthError(
     redirectToRelay: (url: string) => void;
     /** The relay that sent this error. */
     currentRelay: string;
+    /** This device no longer belongs to its account: wipe what this browser
+     *  keeps for that account, as signing out does. */
+    forgetAccount: () => void;
   },
 ): void {
   const store = getStore();
@@ -265,6 +301,11 @@ export function processAuthError(
       logger.warn('Auth failed for stored device (fatal), clearing credentials', { code: authError.code });
       localStorage.removeItem(STORAGE_KEY);
       deps.clearStoredDeviceId();
+      // Removed from the account (on another device) or the account is gone:
+      // whoever uses this browser next must not see its data (P12 F1). A key
+      // mismatch (invalid_signature) keeps it: the device may still be the
+      // account's, and a different account signing in clears it then.
+      if (DEVICE_NOT_IN_ACCOUNT.has(authError.code ?? '')) deps.forgetAccount();
       store.setLastError(
         authError.code === 'account_deleted'
           ? t('settings:deletion.deleted')

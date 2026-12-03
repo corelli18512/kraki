@@ -11,10 +11,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CodexAdapter, codexShouldAutoApprove, mapCodexModels, unwrapShellCommand } from '../codex.js';
+import { CodexAdapter, codexShouldAutoApprove, mapCodexModels, unwrapShellCommand, withConfiguredModel } from '../codex.js';
 import { AttachmentStore } from '../../attachment-store.js';
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-codex-app-server.mjs');
+const CUSTOM_PROVIDER_CODEX_HOME = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'codex-home-custom-provider');
 // 1×1 transparent PNG
 const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
@@ -29,7 +30,8 @@ class Harness {
       cliArgs: [FAKE],
       sessionsDir: join(dir, 'sessions'),
       attachmentStore,
-      env: { ...process.env, FAKE_CODEX_LOG: join(dir, 'wire.jsonl'), ...env },
+      // An empty Codex home unless a test passes its own config.toml.
+      env: { ...process.env, CODEX_HOME: join(dir, 'codex-home'), FAKE_CODEX_LOG: join(dir, 'wire.jsonl'), ...env },
       requestTimeoutMs: 5000,
     });
     const a = this.adapter;
@@ -138,6 +140,34 @@ describe('pure helpers', () => {
       { id: 'h', hidden: true, supportedReasoningEfforts: [] },
     ]);
     expect(models).toEqual([{ id: 'm', name: 'M', supportsReasoningEffort: true, supportedReasoningEfforts: ['low'], defaultReasoningEffort: 'low' }]);
+  });
+});
+
+describe('the model from the user\'s Codex config (QA p4 F2)', () => {
+  const astra = { id: 'gpt-6-astra', name: 'GPT-6-Astra', supportsReasoningEffort: true };
+  const luna = { id: 'gpt-6-luna', name: 'GPT-6-Luna', supportsReasoningEffort: true };
+
+  it('leads the list: added when Codex\'s catalogue lacks it, moved first when listed', () => {
+    expect(withConfiguredModel([astra, luna], 'gpt-oss:20b')).toEqual([
+      { id: 'gpt-oss:20b', name: 'gpt-oss:20b', supportsReasoningEffort: false }, astra, luna,
+    ]);
+    expect(withConfiguredModel([astra, luna], 'gpt-6-luna')).toEqual([luna, astra]);
+    expect(withConfiguredModel([astra, luna], undefined)).toEqual([astra, luna]);
+    expect(withConfiguredModel([], 'gpt-oss:20b').map((m) => m.id)).toEqual(['gpt-oss:20b']);
+  });
+
+  it('is offered first and used when the app picks no model', async () => {
+    await started({ CODEX_HOME: CUSTOM_PROVIDER_CODEX_HOME });
+    expect(h.sent('config/read')).toHaveLength(1);
+    expect((await h.adapter.listModelDetails()).map((m) => m.id)).toEqual(['gpt-oss:20b', 'gpt-6-astra']);
+
+    const { sessionId: sid } = await h.adapter.createSession({ cwd: '/repo' });
+    // No model on thread/start: Codex applies the user's config.
+    expect(h.sent('thread/start')[0].params!.model).toBeUndefined();
+    expect(h.of('created')[0]).toMatchObject({ sessionId: sid, model: 'gpt-oss:20b' });
+    await turn(sid, 'hello there', 'rt-1');
+    await h.idleCount(1);
+    expect(h.sent('turn/start')[0].params!.model).toBe('gpt-oss:20b');
   });
 });
 

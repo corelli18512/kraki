@@ -62,6 +62,9 @@ vi.mock('../config.js', () => ({
   loadGitHubToken: (...args: unknown[]) => mockLoadGitHubToken(...args),
   loadDaemonPid: vi.fn(() => null),
   loadDaemonIdentity: vi.fn(() => null),
+  getLogsDir: vi.fn(() => join(process.env.KRAKI_HOME!, 'logs')),
+  getDaemonLockPath: vi.fn(() => join(process.env.KRAKI_HOME!, 'daemon.lock')),
+  getDaemonSupervisorPidPath: vi.fn(() => join(process.env.KRAKI_HOME!, 'daemon-supervisor.pid')),
   DEFAULT_LOG_VERBOSITY: 'normal',
 }));
 
@@ -69,6 +72,7 @@ vi.mock('../daemon.js', () => ({
   INTERNAL_DAEMON_WORKER_COMMAND: '__daemon-worker',
   INTERNAL_DAEMON_SMOKE_COMMAND: '__daemon-release-smoke',
   prepareDaemonWorkerBootstrap: (...args: unknown[]) => mockPrepareDaemonWorkerBootstrap(...args),
+  inspectDaemonProcess: vi.fn(() => 'daemon'),
   isDaemonRunning: (...args: unknown[]) => mockIsDaemonRunning(...args),
   getDaemonStatus: (...args: unknown[]) => mockGetDaemonStatus(...args),
   startDaemon: (...args: unknown[]) => mockStartDaemon(...args),
@@ -286,6 +290,23 @@ describe('CLI --help', () => {
     await runCli(['-h']);
     expect(consoleOutput.join('\n')).toContain('Get started');
   });
+
+  // QA p4 F8: `kraki start --help` started Kraki.
+  it.each([
+    'start --help', 'start -h', 'stop --help', 'restart -h', 'update --help',
+    'setup --help', 'connect -h', 'status --help', 'logs --help', 'config reset --help',
+  ])('`kraki %s` prints help and runs nothing', async (command) => {
+    const args = command.split(' ');
+    mockLoadConfig.mockReturnValue({ relay: 'wss://relay.test', authMethod: 'github_token', device: { name: 'laptop' } });
+    mockIsDaemonRunning.mockReturnValue(true);
+    mockGetDaemonStatus.mockReturnValue({ running: true, pid: 4242 });
+    await runCli(args);
+    expect(consoleOutput.join('\n')).toContain('Get started');
+    expect(mockStartDaemon).not.toHaveBeenCalled();
+    expect(mockStopDaemon).not.toHaveBeenCalled();
+    expect(mockRunSetup).not.toHaveBeenCalled();
+    expect(mockShowPairingQr).not.toHaveBeenCalled();
+  });
 });
 
 // ── --version ───────────────────────────────────────────
@@ -305,8 +326,9 @@ describe('CLI --version', () => {
 describe('CLI internal daemon worker', () => {
   it('runs the hidden daemon worker command', async () => {
     await runCli(['__daemon-worker']);
+    // It takes the daemon lock first (lazy imports): wait for the worker.
+    await vi.waitFor(() => expect(mockStartWorker).toHaveBeenCalled());
     expect(mockPrepareDaemonWorkerBootstrap).toHaveBeenCalledOnce();
-    expect(mockStartWorker).toHaveBeenCalled();
   });
 
   it('runs the hidden release smoke through the real daemon manager without pairing', async () => {
@@ -434,6 +456,49 @@ describe('CLI start while the relay is slow (U2)', () => {
     mockStartDaemon.mockResolvedValue(1234);
     await runCli(['start']);
     expect(mockOra).toHaveBeenCalledWith(expect.objectContaining({ text: 'Connecting to the relay…' }));
+  });
+});
+
+describe('CLI start output (QA p4 F4, F13)', () => {
+  const config = { relay: 'wss://relay.test', authMethod: 'github_token', device: { name: 'laptop' } };
+  const isTTY = process.stdout.isTTY;
+  const platform = process.platform;
+  afterEach(() => {
+    process.stdout.isTTY = isTTY;
+    Object.defineProperty(process, 'platform', { value: platform });
+  });
+
+  async function start(): Promise<string> {
+    mockLoadConfig.mockReturnValue(config);
+    mockIsDaemonRunning.mockReturnValue(false);
+    mockStartDaemon.mockResolvedValue(1234);
+    await runCli(['start']);
+    return vi.waitFor(() => {
+      const out = consoleOutput.join('\n');
+      expect(out).toContain('kraki status');
+      return out;
+    });
+  }
+
+  it('shows no connect code when the output is not a terminal (systemd, scripts)', async () => {
+    process.stdout.isTTY = false;
+    const out = await start();
+    expect(mockShowPairingQr).not.toHaveBeenCalled();
+    expect(out).toContain('kraki connect');
+  });
+
+  it('shows the connect code in a terminal', async () => {
+    process.stdout.isTTY = true;
+    await start();
+    expect(mockShowPairingQr).toHaveBeenCalledWith(config);
+  });
+
+  it('on Linux points to keeping Kraki running with systemd', async () => {
+    process.stdout.isTTY = false;
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const out = await start();
+    expect(out).toContain('kraki start');
+    expect(out).toContain('https://github.com/corelli18512/kraki/blob/main/docs/linux-server.md');
   });
 });
 

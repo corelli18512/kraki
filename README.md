@@ -59,10 +59,14 @@ curl -fsSL https://app.kraki.chat/install.sh | bash
 # Windows (PowerShell)
 irm https://app.kraki.chat/install.ps1 | iex
 
-# or with npm
+# or with npm (needs Node.js 22.13+ or 20.19+; Ubuntu's and Debian's own Node 18 is too old)
 npm i -g @kraki/tentacle
 kraki
 ```
+
+The installer has no binary for Linux on ARM64 (Graviton, Ampere, Raspberry Pi): use npm there. On a
+Linux server, see [Keep Kraki running on a Linux server](./docs/linux-server.md) so it comes back after
+a reboot.
 
 On first run the command-line version checks the coding agents on this computer, signs you in with
 GitHub, starts in the background and shows a QR code for your phone. Run `kraki agents` any time to

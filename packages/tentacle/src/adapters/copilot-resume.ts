@@ -1,6 +1,6 @@
 /** Resuming Copilot sessions: resume config, events-file repair, unavailable sessions, the session store link. */
 
-import type { ResumeSessionConfig, MCPServerConfig } from '@github/copilot-sdk';
+import type { ResumeSessionOptions, MCPServerConfig } from '@microsoft/copilot-sdk';
 import { existsSync, readFileSync, mkdirSync, unlinkSync, symlinkSync, lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ export function makeResumeConfig(
   sessionId: string,
   pendingPermissions: Map<string, PendingPermission>,
   pendingQuestions: Map<string, PendingQuestion>,
-): ResumeSessionConfig {
+): ResumeSessionOptions {
   // Load MCP servers for resumed sessions too
   const mcpConfigPath = join(homedir(), '.copilot', 'mcp-config.json');
   let mcpServers: Record<string, MCPServerConfig> | undefined;
@@ -51,11 +51,11 @@ export function makeResumeConfig(
 
   return {
     configDirectory: getCopilotConfigDir(),
-    streaming: true,
-    ...(mcpServers && { mcpServers }),
+    events: { streaming: true },
+    ...(mcpServers && { mcp: { servers: mcpServers } }),
     systemMessage: { mode: 'append' as const, content: systemPromptContent },
-    onPermissionRequest: makePermissionHandler(adapter, pendingPermissions),
-    onUserInputRequest: makeQuestionHandler(adapter, pendingQuestions),
+    permissions: { onRequest: makePermissionHandler(adapter, pendingPermissions) },
+    interaction: { onUserInputRequest: makeQuestionHandler(adapter, pendingQuestions) },
   };
 }
 

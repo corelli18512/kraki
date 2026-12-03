@@ -94,6 +94,13 @@ vi.mock('../config.js', () => ({
   loadDaemonSupervisorPid: (...args: unknown[]) => mockLoadDaemonSupervisorPid(...args),
   clearDaemonSupervisorPid: (...args: unknown[]) => mockClearDaemonSupervisorPid(...args),
   getDaemonPidPath: vi.fn(() => '/tmp/fake-home/.kraki/daemon.pid'),
+  getDaemonLockPath: vi.fn(() => '/tmp/fake-home/.kraki/daemon.lock'),
+}));
+
+const mockRemoveAbandonedDaemonLock = vi.fn();
+vi.mock('../daemon-lock.js', () => ({
+  acquireDaemonLock: vi.fn(),
+  removeAbandonedDaemonLock: (...args: unknown[]) => mockRemoveAbandonedDaemonLock(...args),
 }));
 
 import {
@@ -106,6 +113,7 @@ import {
   prepareDaemonWorkerBootstrap,
   stopDaemon,
   inspectDaemonProcess,
+  identifyDaemonLockHolder,
   resolveDaemonLaunch,
   DaemonStartupError,
   getDaemonBootstrapLogPath,
@@ -213,6 +221,34 @@ describe('inspectDaemonProcess()', () => {
     mockExecFileSync.mockReturnValue('/path/to/kraki update');
     expect(inspectDaemonProcess(12345)).toBe('other');
     killSpy.mockRestore();
+  });
+});
+
+describe('identifyDaemonLockHolder() (QA 2026-12 p2 review)', () => {
+  const unknown = () => 'unknown' as const;
+
+  it('Windows: a PID this user may not signal, now another program, is not a daemon', () => {
+    const run = vi.fn(() => '"svchost.exe","4321","Services","0","12,345 K"\r\n');
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, run)).toBe('other');
+    expect(run).toHaveBeenCalledWith('tasklist', ['/FI', 'PID eq 4321', '/FO', 'CSV', '/NH']);
+  });
+
+  it('Windows: still unknown when that process is a kraki.exe or tasklist has no answer', () => {
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, () => '"kraki.exe","4321","Console","1","80,000 K"')).toBe('unknown');
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, () => 'INFO: No tasks are running which match the specified criteria.')).toBe('unknown');
+    expect(identifyDaemonLockHolder(4321, 'win32', unknown, () => { throw new Error('tasklist failed'); })).toBe('unknown');
+  });
+
+  it('elsewhere: reads the command line of another user\'s process', () => {
+    expect(identifyDaemonLockHolder(4321, 'linux', unknown, () => '/usr/sbin/cupsd -l\n')).toBe('other');
+    expect(identifyDaemonLockHolder(4321, 'linux', unknown, () => '/usr/local/bin/kraki __daemon-worker\n')).toBe('daemon');
+  });
+
+  it('answers what inspectDaemonProcess knows without asking again', () => {
+    const run = vi.fn(() => '');
+    expect(identifyDaemonLockHolder(4321, 'win32', () => 'daemon', run)).toBe('daemon');
+    expect(identifyDaemonLockHolder(4321, 'win32', () => 'gone', run)).toBe('gone');
+    expect(run).not.toHaveBeenCalled();
   });
 });
 
@@ -576,6 +612,19 @@ describe('startDaemon()', () => {
     expect(mockUnlinkSync).not.toHaveBeenCalledWith(expect.stringContaining('daemon-start.lock'));
   });
 
+  it('keeps the start lock of a live `kraki start` still waiting for a slow worker past the ready hard limit (QA f3 #6 review)', async () => {
+    mockWriteFileSync.mockImplementation((path: string, _data: unknown, opts?: { flag?: string }) => {
+      if (String(path).endsWith('daemon-start.lock') && opts?.flag === 'wx') throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+    });
+    mockReadFileSync.mockReturnValue(`${process.ppid}\n`); // a live process
+    // The holder has waited the whole 120 s ready limit plus its 1 s polls and cleanup.
+    mockStatSync.mockReturnValue({ mtimeMs: Date.now() - 125_000 });
+
+    await expect(startDaemon(fakeConfig)).rejects.toThrow(`Another \`kraki start\` (PID ${process.ppid})`);
+    expect(mockSpawn).not.toHaveBeenCalled();
+    expect(mockUnlinkSync).not.toHaveBeenCalledWith(expect.stringContaining('daemon-start.lock'));
+  });
+
   it('K-123: takes over a start lock left by a `kraki start` that died, and releases it afterwards', async () => {
     let lockHeld = true;
     mockWriteFileSync.mockImplementation((path: string, _data: unknown, opts?: { flag?: string }) => {
@@ -752,12 +801,63 @@ describe('startDaemon()', () => {
       throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
     });
 
+    // The crash went to stderr: the bootstrap capture has content.
+    mockStatSync.mockImplementation((path: string) => ({ size: path === getDaemonBootstrapLogPath() ? 120 : 0, mtimeMs: Date.now() }));
+
     const startPromise = startDaemon(fakeConfig);
     listeners.get('exit')?.(1, null);
 
     await expect(startPromise).rejects.toThrow(getDaemonBootstrapLogPath());
     expect(mockSaveDaemonPid).not.toHaveBeenCalled();
     expect(child.unref).not.toHaveBeenCalled();
+    killSpy.mockRestore();
+  });
+
+  it('QA f3 #6: a worker that is alive and still starting at 30 s is waited for, not killed (restart left Kraki stopped)', async () => {
+    vi.useFakeTimers();
+    const { child } = makeFakeChild(80); // the supervisor
+    mockSpawn.mockReturnValue(child);
+    // The worker (PID 81) started and keeps working on its agents.
+    mockLoadDaemonPid.mockImplementation(() => (mockSpawn.mock.calls.length > 0 ? 81 : null));
+    mockLoadDaemonReady.mockReturnValue(null);
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
+
+    let settled: 'ready' | 'failed' | undefined;
+    const startPromise = startDaemon(fakeConfig).then((pid) => { settled = 'ready'; return pid; }, (err) => { settled = 'failed'; throw err; });
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(settled).toBeUndefined();
+    expect(killSpy).not.toHaveBeenCalledWith(80, 'SIGTERM');
+    expect(killSpy).not.toHaveBeenCalledWith(81, 'SIGTERM');
+
+    // Ready at ~38 s, like the QA machine's cold start.
+    mockLoadDaemonReady.mockReturnValue(81);
+    await vi.advanceTimersByTimeAsync(7_000);
+    await expect(startPromise).resolves.toBe(81);
+    expect(child.unref).toHaveBeenCalled();
+    killSpy.mockRestore();
+  });
+
+  it('QA f3 #6: a worker that never gets ready is still ended at the hard limit, pointing at the log with content', async () => {
+    vi.useFakeTimers();
+    const { child } = makeFakeChild(82);
+    mockSpawn.mockReturnValue(child);
+    mockLoadDaemonPid.mockImplementation(() => (mockSpawn.mock.calls.length > 0 ? 83 : null));
+    mockLoadDaemonReady.mockReturnValue(null);
+    // The bootstrap capture is empty; daemon.log has the worker's lines.
+    mockStatSync.mockImplementation((path: string) => ({ size: path === getDaemonBootstrapLogPath() ? 0 : 5000, mtimeMs: Date.now() }));
+    let terminated = false;
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal === 'SIGTERM' && pid === 82) { terminated = true; return true; }
+      if (signal === 0 && terminated) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+      return true;
+    }) as typeof process.kill);
+
+    const startPromise = startDaemon(fakeConfig);
+    const rejection = expect(startPromise).rejects.toThrow(/did not become ready within 12\ds\. Check .*daemon\.log$/);
+    await vi.advanceTimersByTimeAsync(127_000);
+    await rejection;
+    await expect(startPromise).rejects.not.toThrow('daemon-bootstrap.log');
+    expect(killSpy).toHaveBeenCalledWith(82, 'SIGTERM');
     killSpy.mockRestore();
   });
 });
@@ -786,6 +886,24 @@ describe('stopDaemon()', () => {
     expect(signals[0]).toEqual([500, 'SIGTERM']);
     expect(mockClearDaemonSupervisorPid).toHaveBeenCalled();
     expect(mockClearDaemonPid).toHaveBeenCalled();
+    killSpy.mockRestore();
+  });
+
+  it('removes the lock left by the daemon it ended (Windows: taskkill /F)', () => {
+    mockLoadDaemonSupervisorPid.mockReturnValue(500);
+    mockLoadDaemonPid.mockReturnValue(501);
+    const gone = new Set<number>();
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal === 0) { if (gone.has(pid)) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' }); return true; }
+      if (pid === 500) { gone.add(500); gone.add(501); }
+      return true;
+    }) as typeof process.kill);
+    mockRemoveAbandonedDaemonLock.mockImplementation(() => {
+      // Only once the daemon is gone.
+      expect(gone.has(500)).toBe(true);
+    });
+    expect(stopDaemon('linux')).toBe(true);
+    expect(mockRemoveAbandonedDaemonLock).toHaveBeenCalledWith('/tmp/fake-home/.kraki/daemon.lock');
     killSpy.mockRestore();
   });
 

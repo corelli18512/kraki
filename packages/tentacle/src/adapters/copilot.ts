@@ -1,7 +1,7 @@
 /**
  * Copilot SDK adapter for Kraki.
  *
- * Wraps `@github/copilot-sdk` and normalises Copilot CLI events
+ * Wraps `@microsoft/copilot-sdk` and normalises Copilot CLI events
  * into the abstract `AgentAdapter` callback interface.
  *
  * Key responsibilities:
@@ -14,7 +14,7 @@
  */
 
 import { agentEnv } from '../agent-env.js';
-import type { CopilotClient as CopilotClientType, CopilotSession, SessionConfig, MessageOptions, PermissionRequestResult, SessionMetadata, MCPServerConfig, ContextTier } from '@github/copilot-sdk';
+import type { CopilotClient as CopilotClientType, CopilotSession, CreateSessionOptions, MessageOptions, PermissionRequestResult, SessionMetadata, MCPServerConfig, ContextTier } from '@microsoft/copilot-sdk';
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -35,7 +35,6 @@ import { resolveCopilotCliPath, getCopilotConfigDir } from './copilot-paths.js';
 import { loadCopilotSdk } from './copilot-sdk.js';
 import { logger, type PendingPermission, type PendingQuestion, type SessionEntry, getErrorMessage } from './copilot-session.js';
 export { resolveCopilotCliPath, sanitizeCopilotEventsFile } from './copilot-paths.js';
-export { installCopilotSdkImportCompatibility } from './copilot-sdk.js';
 
 // ── Adapter ─────────────────────────────────────────────
 
@@ -250,7 +249,8 @@ export class CopilotAdapter extends AgentAdapter {
     // token bypasses this and causes silent auth death when it expires.
 
     let cliPath = this.cliPath ?? resolveCopilotCliPath();
-    if (!cliPath && isSea()) {
+    if (!cliPath && !process.env.COPILOT_CLI_PATH) {
+      // The SDK bundles no Copilot CLI: Kraki always runs the user's own.
       // At boot, PATH tools (nvm, copilot) may not be ready yet. Fail now:
       // waiting here held the whole daemon's readiness (every agent starts
       // together) for 30 s. MultiAgentAdapter retries a failed agent in the
@@ -295,24 +295,23 @@ export class CopilotAdapter extends AgentAdapter {
       } catch { /* can't find node — SDK will use process.execPath */ }
     }
 
-    // copilot-sdk 1.0.x takes the CLI path via a RuntimeConnection — the old
-    // top-level `cliPath` option is silently ignored. Pass the resolved path
-    // explicitly so the SDK never falls back to its `getBundledCliPath()`,
-    // which uses `createRequire(bundlePath).resolve.paths('@github/copilot')`
-    // and finds nothing inside a SEA binary (no node_modules tree beside the
-    // bundle). When the path is unresolved we omit the connection so the SDK
-    // can apply its own COPILOT_CLI_PATH / bundled fallback.
+    // Always spawn the user's Copilot CLI over stdio. Without a runtime the
+    // SDK defaults to hosting its own in-process runtime, which it downloads
+    // on first use; Kraki relays the user's Copilot and never does that.
+    // With no path on PATH the SDK takes COPILOT_CLI_PATH from `env`.
     const { CopilotClient, RuntimeConnection } = await loadCopilotSdk();
-    const opts = {
-      useLoggedInUser: true,
-      env: agentEnv(),
-      ...(cliPath && { connection: RuntimeConnection.forStdio({ path: cliPath }) }),
-    };
     logger.debug({ isSea: isSea(), cliPath: cliPath ?? null }, 'starting CopilotClient');
 
-    this.client = new CopilotClient(opts);
-    await this.client.start();
-    if (restoreExecPath) restoreExecPath();
+    this.client = new CopilotClient({
+      mode: 'coding-agent',
+      github: { useLoggedInUser: true },
+      runtime: RuntimeConnection.forSpawnedStdio({ ...(cliPath && { path: cliPath }), env: agentEnv() }),
+    });
+    try {
+      await this.client.start();
+    } finally {
+      if (restoreExecPath) restoreExecPath();
+    }
     startEvictionSweep(this);
     logger.debug('started');
   }
@@ -433,7 +432,7 @@ export class CopilotAdapter extends AgentAdapter {
 
     const validEfforts = new Set(['low', 'medium', 'high', 'xhigh']);
     const effort = config.reasoningEffort && validEfforts.has(config.reasoningEffort)
-      ? config.reasoningEffort as SessionConfig['reasoningEffort']
+      ? config.reasoningEffort
       : undefined;
 
     const contextTier = config.contextTier === 'long_context'
@@ -473,18 +472,17 @@ export class CopilotAdapter extends AgentAdapter {
       ? `${CopilotAdapter.SYSTEM_PROMPT}\n\n${CopilotAdapter.KRAKI_MCP_PROMPT}`
       : CopilotAdapter.SYSTEM_PROMPT;
 
-    const sessionConfig: SessionConfig = {
+    const sessionConfig: CreateSessionOptions = {
       ...(config.sessionId && { sessionId: config.sessionId }),
       ...(config.model && { model: config.model }),
-      ...(effort && { reasoningEffort: effort }),
-      ...(contextTier && { contextTier }),
+      ...((effort || contextTier) && { inference: { ...(effort && { reasoningEffort: effort }), ...(contextTier && { contextTier }) } }),
       ...(config.cwd && { workingDirectory: config.cwd }),
       configDirectory: getCopilotConfigDir(),
-      ...(mcpServers && { mcpServers }),
+      ...(mcpServers && { mcp: { servers: mcpServers } }),
       systemMessage: { mode: 'append' as const, content: systemPromptContent },
-      streaming: true,
-      onPermissionRequest: makePermissionHandler(this, pendingPermissions),
-      onUserInputRequest: makeQuestionHandler(this, pendingQuestions),
+      events: { streaming: true },
+      permissions: { onRequest: makePermissionHandler(this, pendingPermissions) },
+      interaction: { onUserInputRequest: makeQuestionHandler(this, pendingQuestions) },
     };
 
     const session = await this.client!.createSession(sessionConfig);
@@ -764,8 +762,14 @@ export class CopilotAdapter extends AgentAdapter {
       // beat us.
       entry.turn.abort();
       broadcastPendingResolutions(this, sessionId);
-      await entry.session.abort();
-      logger.debug({ sessionId }, 'session aborted');
+      // SDK 2 throws where SDK 1 returned success:false (e.g. nothing to
+      // abort): Stop must still settle the turn, never reject.
+      try {
+        await entry.session.abort();
+        logger.debug({ sessionId }, 'session aborted');
+      } catch (err) {
+        logger.warn({ sessionId, err: (err as Error).message }, 'copilot refused the abort');
+      }
     }
   }
 
@@ -806,8 +810,9 @@ export class CopilotAdapter extends AgentAdapter {
         id: m.id,
         name: m.name ?? m.id,
         supportsReasoningEffort: m.capabilities?.supports?.reasoningEffort ?? false,
-        ...(m.supportedReasoningEfforts && { supportedReasoningEfforts: m.supportedReasoningEfforts }),
-        ...(m.defaultReasoningEffort && { defaultReasoningEffort: m.defaultReasoningEffort }),
+        // The SDK types efforts as plain strings; Copilot reports the same values as before.
+        ...(m.supportedReasoningEfforts && { supportedReasoningEfforts: m.supportedReasoningEfforts as import('@kraki/protocol').ReasoningEffort[] }),
+        ...(m.defaultReasoningEffort && { defaultReasoningEffort: m.defaultReasoningEffort as import('@kraki/protocol').ReasoningEffort }),
         ...(m.capabilities?.limits?.max_context_window_tokens && { contextWindow: m.capabilities.limits.max_context_window_tokens }),
         ...(CopilotAdapter.LONG_CONTEXT_MODELS.has(m.id) && { supportedContextTiers: ['default', 'long_context'] as import('@kraki/protocol').ContextTier[] }),
       }));
@@ -838,9 +843,9 @@ export class CopilotAdapter extends AgentAdapter {
     this.expectedModels.set(sessionId, model);
     this.userRequestedModels.set(sessionId, model);
     const validEfforts = new Set(['low', 'medium', 'high', 'xhigh']);
-    const options: { reasoningEffort?: SessionConfig['reasoningEffort']; contextTier?: ContextTier } = {};
+    const options: { reasoningEffort?: string; contextTier?: ContextTier } = {};
     if (reasoningEffort && validEfforts.has(reasoningEffort)) {
-      options.reasoningEffort = reasoningEffort as SessionConfig['reasoningEffort'];
+      options.reasoningEffort = reasoningEffort;
     }
     if (contextTier === 'long_context') {
       options.contextTier = 'long_context';
@@ -973,10 +978,10 @@ export class CopilotAdapter extends AgentAdapter {
         ...(model && { model }),
         systemMessage: { mode: 'replace' as const, content: TITLE_SYSTEM_PROMPT },
         // A pure text side-call: the prompt is user text, so no tool may run.
-        availableTools: [],
-        onPermissionRequest: () => ({ kind: 'reject' as const }),
-        onUserInputRequest: () => ({ answer: '', wasFreeform: true }),
-      } as Parameters<CopilotClientType['createSession']>[0]);
+        tools: { availableTools: [] },
+        permissions: { onRequest: () => ({ kind: 'reject' as const }) },
+        interaction: { onUserInputRequest: () => ({ answer: '', wasFreeform: true }) },
+      });
       const response = await session.sendAndWait({ prompt: buildTitlePrompt(context) }, 30_000);
       return cleanTitle(response?.data?.content);
     } catch (err) {

@@ -8,7 +8,7 @@ vi.mock('../hooks/useTheme', () => ({ setTheme: vi.fn() }));
 import { processAuthError } from './auth';
 
 beforeEach(() => { localStorage.clear(); localStorage.setItem('kraki_device', JSON.stringify({ relay: 'wss://relay.kraki.chat', deviceId: 'r2-web' })); });
-function deps() { return { clearStoredDeviceId: vi.fn(), setStoredDeviceId: vi.fn(), disconnect: vi.fn(), connect: vi.fn(), reconnectLater: vi.fn(), redirectToRelay: vi.fn() }; }
+function deps() { return { clearStoredDeviceId: vi.fn(), setStoredDeviceId: vi.fn(), disconnect: vi.fn(), connect: vi.fn(), reconnectLater: vi.fn(), redirectToRelay: vi.fn(), currentRelay: 'wss://relay.kraki.chat', forgetAccount: vi.fn() }; }
 
 describe('PR577 round2 Web revocation policy', () => {
   it('key_changed is a retry, never a pairing wipe', () => {

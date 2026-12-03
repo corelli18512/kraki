@@ -31,7 +31,7 @@ describe('K-198: auth error backoff', () => {
     const deps = {
       clearStoredDeviceId: vi.fn(), setStoredDeviceId: vi.fn(), redirectToRelay: vi.fn(),
       disconnect: () => transport.disconnect(), connect: () => transport.connect(),
-      reconnectLater: () => transport.retryLater(), currentRelay: transport.url,
+      reconnectLater: () => transport.retryLater(), currentRelay: transport.url, forgetAccount: vi.fn(),
     };
     try {
       transport.connect();
@@ -49,7 +49,7 @@ describe('K-198: auth error backoff', () => {
   it('a refused region redirect says so instead of a generic reconnecting message', () => {
     const deps = {
       clearStoredDeviceId: vi.fn(), setStoredDeviceId: vi.fn(), redirectToRelay: vi.fn(),
-      disconnect: vi.fn(), connect: vi.fn(), reconnectLater: vi.fn(), currentRelay: 'wss://relay.kraki.chat',
+      disconnect: vi.fn(), connect: vi.fn(), reconnectLater: vi.fn(), currentRelay: 'wss://relay.kraki.chat', forgetAccount: vi.fn(),
     };
     processAuthError({ code: 'wrong_region', redirect: 'wss://evil.example' }, 'web-1', deps);
     expect(deps.reconnectLater).toHaveBeenCalledOnce();

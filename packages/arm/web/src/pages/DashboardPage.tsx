@@ -9,7 +9,7 @@ import { getOAuthClientId, supportsOAuthLogin } from '../lib/oauth';
 import { ScanQrCode } from 'lucide-react';
 import { QrScanner } from '../components/common/QrScanner';
 import { desktop, desktopCredentials } from '../lib/desktop';
-import { DesktopSetup } from '../components/desktop/DesktopSetup';
+import { DesktopConnecting, DesktopSetup } from '../components/desktop/DesktopSetup';
 import { StartSessionView } from '../components/sessions/NewSessionComposer';
 import { useNarrow } from '../hooks/useNarrow';
 import { useSessionListLoading } from '../hooks/useSessionListLoading';
@@ -85,6 +85,12 @@ export function DashboardPage() {
   // Kraki for Windows: set up the Kraki built into the app (like Kraki for Mac).
   if (desktop?.builtIn && (status === 'awaiting_login' || !desktopCredentials())) {
     return <DesktopSetup builtIn={desktop.builtIn} />;
+  }
+  // …then connecting with its sign-in: Kraki for Windows' own "Connecting…",
+  // which says why after a while (not the web sign-in page underneath an
+  // "Authenticating…" that never ends, QA f1 #2).
+  if (desktop?.builtIn && status === 'connecting') {
+    return <DesktopConnecting builtIn={desktop.builtIn} />;
   }
 
   if (status === 'awaiting_login' || (status === 'connecting' && !hasCredentials)) {

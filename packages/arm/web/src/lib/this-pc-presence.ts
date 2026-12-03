@@ -41,7 +41,14 @@ export function nextThisPCPresence(state: (BuiltInState & { transition?: string 
   return { downSince: since, startingId };
 }
 
-/** Polls the shell and keeps `thisPCStartingId` in the store. Returns stop. */
+/** This PC's id while the user has it taken offline and it is not going online. */
+export function thisPCOfflineByUserId(state: (BuiltInState & { transition?: string | null }) | null): string | null {
+  if (!state?.owned || !state.offlineByUser || state.running || state.transition === 'starting') return null;
+  return state.deviceId;
+}
+
+/** Polls the shell and keeps `thisPCStartingId` and `thisPCOfflineByUserId`
+ *  in the store. Returns stop. */
 export function watchThisPCPresence(builtIn: BuiltInBridge, intervalMs = THIS_PC_POLL_MS,
   now: () => number = Date.now): () => void {
   let downSince: number | null = null;
@@ -53,6 +60,7 @@ export function watchThisPCPresence(builtIn: BuiltInBridge, intervalMs = THIS_PC
     const next = nextThisPCPresence(state, downSince, now());
     downSince = next.downSince;
     useStore.getState().setThisPCStartingId(next.startingId);
+    useStore.getState().setThisPCOfflineByUserId(thisPCOfflineByUserId(state));
   };
   void poll();
   const timer = setInterval(() => { void poll(); }, intervalMs);
@@ -60,5 +68,6 @@ export function watchThisPCPresence(builtIn: BuiltInBridge, intervalMs = THIS_PC
     stopped = true;
     clearInterval(timer);
     useStore.getState().setThisPCStartingId(null);
+    useStore.getState().setThisPCOfflineByUserId(null);
   };
 }
