@@ -186,6 +186,22 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Kraki App Store CI
+    postBuildScripts:
+      # Traditional Chinese is not translated yet, and Apple never falls back
+      # from zh-Hant to zh-Hans: a device set only to 繁體中文 (Hong Kong,
+      # Taiwan) got English with no way to switch. Ship the Simplified strings
+      # as zh-Hant too (AppLanguage.simplifiedChineseStandIn) until it is.
+      - &zhHantStandIn
+        name: Ship Simplified Chinese as zh-Hant
+        script: |
+          resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          rm -rf "$resources/zh-Hant.lproj"
+          cp -R "$resources/zh-Hans.lproj" "$resources/zh-Hant.lproj"
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hans.lproj
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj
     dependencies:
       - target: KrakiNotification
         embed: true
@@ -231,6 +247,8 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Kraki Notification App Store CI
+    postBuildScripts:
+      - *zhHantStandIn
 
   KrakiTests:
     type: bundle.unit-test
@@ -480,6 +498,7 @@ targets:
         # build can process Info.plist afterwards and drop the key.
         inputFiles:
           - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+      - *zhHantStandIn
     dependencies:
       - package: GRDB
       - package: Pulse

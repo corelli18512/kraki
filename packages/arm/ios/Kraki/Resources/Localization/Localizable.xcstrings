@@ -7879,6 +7879,17 @@
         }
       }
     },
+    "Terms of Service" : {
+      "comment" : "Link to kraki.chat/terms next to Privacy Policy (Settings, Mac About)",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务条款"
+          }
+        }
+      }
+    },
     "Proposed change" : {
       "localizations" : {
         "zh-Hans" : {

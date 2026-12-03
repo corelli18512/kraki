@@ -411,7 +411,7 @@ final class AppState {
     ///      local dev relay — set in the Xcode scheme's Run >
     ///      Environment Variables). Ignored in release.
     ///   3. `defaultRelayURL` (prod relay).
-    private static func resolveDefaultRelayURL() -> String {
+    static func resolveDefaultRelayURL() -> String {
         if let persisted = AppState.sharedDefaults.string(forKey: AppState.relayURLKey) {
             // Only honour persisted URLs that look like a real prod
             // region (`wss://…`). A `ws://localhost` value can only

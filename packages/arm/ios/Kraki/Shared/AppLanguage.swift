@@ -40,10 +40,22 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Traditional Chinese is not translated yet. Apple never falls back from
+    /// zh-Hant to zh-Hans, so a device set only to 繁體中文 got English; the
+    /// build copies the Simplified strings to `zh-Hant.lproj` (project.yml,
+    /// "Ship Simplified Chinese as zh-Hant"), and that localization is
+    /// Simplified Chinese.
+    static let simplifiedChineseStandIn = "zh-Hant"
+
+    /// The language a bundle localization holds.
+    init?(localization: String) {
+        self.init(rawValue: localization == Self.simplifiedChineseStandIn ? Self.simplifiedChinese.rawValue : localization)
+    }
+
     /// The language the running process actually uses.
     static var current: AppLanguage {
         let code = Bundle.main.preferredLocalizations.first ?? "en"
-        return AppLanguage(rawValue: code) ?? .english
+        return AppLanguage(localization: code) ?? .english
     }
 
     #if os(macOS)
@@ -56,8 +68,9 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     /// way the bundle does, so the picker shows what the app actually uses.
     static func override(in defaults: UserDefaults, domain: String) -> AppLanguage? {
         guard let list = storedOverride(in: defaults, domain: domain), !list.isEmpty else { return nil }
-        let resolved = Bundle.preferredLocalizations(from: allCases.map(\.rawValue), forPreferences: list).first
-        return resolved.flatMap(AppLanguage.init(rawValue:))
+        let shipped = allCases.map(\.rawValue) + [simplifiedChineseStandIn]
+        let resolved = Bundle.preferredLocalizations(from: shipped, forPreferences: list).first
+        return resolved.flatMap(AppLanguage.init(localization:))
     }
 
     /// Read only our own domain: UserDefaults.standard also sees the global
@@ -121,4 +134,15 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         UIApplication.shared.open(url)
     }
     #endif
+}
+
+/// Kraki's legal pages. Each holds the English text, then the Chinese one at
+/// `#zh`: open the section in the language the app is shown in (P12 F10).
+enum LegalPage: String, CaseIterable {
+    case privacyPolicy = "https://app.kraki.chat/privacy/"
+    case termsOfService = "https://kraki.chat/terms/"
+
+    func url(in language: AppLanguage = .current) -> URL? {
+        URL(string: language == .simplifiedChinese ? rawValue + "#zh" : rawValue)
+    }
 }

@@ -50,6 +50,15 @@ final class AppLanguageTests: XCTestCase {
         XCTAssertEqual(AppLanguage.override(in: defaults, domain: domain), .english)
     }
 
+    /// P12 F3: System Settings offers 繁體中文 for Kraki (the bundle ships the
+    /// Simplified strings as zh-Hant); the picker shows the language it gets.
+    func testTraditionalChineseResolvesToTheSimplifiedStrings() {
+        store(["zh-Hant-TW"])
+        XCTAssertEqual(AppLanguage.override(in: defaults, domain: domain), .simplifiedChinese)
+        store(["zh-Hant", "en"])
+        XCTAssertEqual(AppLanguage.override(in: defaults, domain: domain), .simplifiedChinese)
+    }
+
     /// System Default must clear any stored list, not only ones the picker wrote.
     func testSystemDefaultClearsAForeignValue() {
         store(["zh-Hans-CN"])
