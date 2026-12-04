@@ -131,6 +131,16 @@ enum IOSNewSessionScenario {
         private var seqs: [String: Int] = [:]
         private(set) var subscribedSessions: Set<String> = []
         var createDelayMs = Int(ProcessInfo.processInfo.environment["KRAKI_SCENARIO_CREATE_DELAY_MS"] ?? "") ?? 700
+        /// Hold "session_created" until `releaseCreate()`, so a step can make
+        /// creation resolve at an exact moment (e.g. during a Back transition).
+        var holdsCreate = false
+        private var heldCreate: (() -> Void)?
+
+        func releaseCreate() {
+            let held = heldCreate
+            heldCreate = nil
+            held?()
+        }
 
         init(app: AppState) { self.app = app }
 
@@ -173,10 +183,19 @@ enum IOSNewSessionScenario {
             case "create_session":
                 let newId = "scenario-\(UUID().uuidString.prefix(8).lowercased())"
                 let requestId = payload["requestId"] as? String ?? ""
-                deliver(envelope("session_created", newId, seq: nextSeq(newId), payload: [
+                let created = envelope("session_created", newId, seq: nextSeq(newId), payload: [
                     "agent": "pi", "model": "scenario-model", "requestId": requestId, "lastSeq": 0,
-                ]), after: createDelayMs)
-                deliver(envelope("idle", newId, seq: nextSeq(newId), payload: [:]), after: createDelayMs + 20)
+                ])
+                let idle = envelope("idle", newId, seq: nextSeq(newId), payload: [:])
+                if holdsCreate {
+                    heldCreate = { [weak self] in
+                        self?.deliver(created, after: 0)
+                        self?.deliver(idle, after: 20)
+                    }
+                    return
+                }
+                deliver(created, after: createDelayMs)
+                deliver(idle, after: createDelayMs + 20)
             case "send_input":
                 guard let sessionId else { return }
                 let text = payload["text"] as? String ?? ""
@@ -312,6 +331,48 @@ struct IOSNewSessionScenarioView: View {
                 + "bounds=\(Int(chat.bounds.height)) cells=\(cells.joined(separator: ","))")
     }
 
+    /// Back out of "Starting session…" while the Session is being created.
+    private func createAndLeave() async {
+        // Back out of "Starting session…" before creation resolves: the new
+        // Session must appear in the list without pulling the user back in.
+        // Creation is held, so it resolves exactly when this step says: just
+        // after Back, while the placeholder page is still animating away (its
+        // pending mark is only dropped when it has disappeared).
+        IOSNewSessionScenario.log("phase=create-and-leave")
+        let createdBefore = appState.sessionStore.sessions.keys.filter { $0.hasPrefix("scenario-") }.count
+        IOSNewSessionScenario.scriptedTentacle?.holdsCreate = true
+        appState.commandSender?.createSession(
+            targetDeviceId: IOSNewSessionScenario.deviceID, agentId: "pi", model: "scenario-model")
+        await pause(800)
+        // A person can only press Back once the push has finished. UIKit
+        // ignores a pop during a transition, and on a slow CI simulator the
+        // push can still be animating here (CI 2026-12-04: navStack=BAD(2)).
+        var waitedForPush = 0
+        while navigationController(in: window?.rootViewController)?.transitionCoordinator != nil, waitedForPush < 50 {
+            await pause(100)
+            waitedForPush += 1
+        }
+        IOSNewSessionScenario.log("leave-placeholder stackBefore=\(navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1) waitedForPush=\(waitedForPush * 100)ms")
+        navigationController(in: window?.rootViewController)?.popViewController(animated: true)
+        await pause(80)
+        let midPop = navigationController(in: window?.rootViewController)?.transitionCoordinator != nil
+        // The page sliding away still renders "Starting session…" (it shows
+        // "Session not found" once its pending mark is gone).
+        let stillRendersPending = !appState.sessionStore.pendingSessions.isEmpty
+        IOSNewSessionScenario.log("release-create midPop=\(midPop) pending=\(appState.sessionStore.pendingSessions.count) left=\(appState.sessionStore.leftPendingSessions.count)")
+        IOSNewSessionScenario.scriptedTentacle?.holdsCreate = false
+        IOSNewSessionScenario.scriptedTentacle?.releaseCreate()
+        for step in 0..<10 {
+            await pause(250)
+            let nav = navigationController(in: window?.rootViewController)
+            IOSNewSessionScenario.log("left+\(step) navStack=\(nav?.viewControllers.count ?? -1) active=\(appState.sessionStore.activeSessionId ?? "nil") pending=\(appState.sessionStore.pendingSessions.count)")
+        }
+        let stack = navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1
+        let createdAfter = appState.sessionStore.sessions.keys.filter { $0.hasPrefix("scenario-") }.count
+        let leftActive = appState.sessionStore.activeSessionId
+        IOSNewSessionScenario.log("CHECK left-placeholder midPopPage=\(!midPop || stillRendersPending ? "ok" : "BAD(not found)") navStack=\(stack == 1 ? "ok" : "BAD(\(stack))") active=\(leftActive.map { "BAD(\($0))" } ?? "ok") created=\(createdAfter == createdBefore + 1 ? "ok" : "BAD(\(createdBefore)→\(createdAfter))")")
+    }
+
     private func run() async {
         guard IOSNewSessionScenario.forceAutorun
                 || ProcessInfo.processInfo.environment["KRAKI_IOS_NEW_SESSION_AUTORUN"] == "1" else { return }
@@ -396,18 +457,7 @@ struct IOSNewSessionScenarioView: View {
         }
         IOSNewSessionScenario.log("CHECK back active=\(appState.sessionStore.activeSessionId == nil ? "ok" : "BAD") unread=\(appState.sessionStore.isUnread(sessionId) ? "BAD" : "ok") firstRow=\(appState.sessionStore.sortedSessions.first?.id == sessionId ? "ok" : "BAD")")
 
-        // Back out of "Starting session…" before creation resolves: the new
-        // Session must appear in the list without pulling the user back in.
-        IOSNewSessionScenario.log("phase=create-and-leave")
-        IOSNewSessionScenario.scriptedTentacle?.createDelayMs = 2_000
-        appState.commandSender?.createSession(
-            targetDeviceId: IOSNewSessionScenario.deviceID, agentId: "pi", model: "scenario-model")
-        await pause(800)
-        IOSNewSessionScenario.log("leave-placeholder stackBefore=\(navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1)")
-        navigationController(in: window?.rootViewController)?.popViewController(animated: true)
-        await pause(2_500)
-        let stack = navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1
-        IOSNewSessionScenario.log("CHECK left-placeholder navStack=\(stack == 1 ? "ok" : "BAD(\(stack))") sessions=\(appState.sessionStore.sessions.keys.filter { $0.hasPrefix("scenario-") }.count)")
+        await createAndLeave()
         // Programmatic navigation: notification-style jump (resets the path)
         // from the list, then again from inside a chat, then the
         // "Session deleted while viewing" pop to the list.

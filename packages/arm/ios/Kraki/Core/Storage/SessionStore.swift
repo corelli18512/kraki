@@ -549,6 +549,12 @@ final class SessionStore {
     /// for the real id once `session_created` arrives.
     var pendingSessions: Set<String> = []
 
+    /// Pending placeholders the user has gone back from: their page is off
+    /// the navigation path (it may still be animating away and keeps
+    /// rendering as pending until it has disappeared). A Session created for
+    /// one of them only appears in the list (CommandSender).
+    @ObservationIgnored var leftPendingSessions: Set<String> = []
+
     /// Optional human-readable error message attached to a pending
     /// session when its server-side creation failed. The placeholder
     /// view renders this string in the error state.

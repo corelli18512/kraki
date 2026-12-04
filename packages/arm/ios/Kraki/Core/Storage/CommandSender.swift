@@ -1250,7 +1250,7 @@ final class CommandSender {
             // never was, open the fork as a normal push (nothing to replace).
             let isDeferredFork = deferredForks.remove(requestId) != nil
             let placeholderShown = placeholdersShown.remove(placeholderId) != nil
-            let stillOnPlaceholder = appState.sessionStore.isPending(placeholderId)
+            let stillOnPlaceholder = appState.sessionStore.isShowingPending(placeholderId)
                 && (!isDeferredFork || placeholderShown)
             let openWithoutPlaceholder = isDeferredFork && !placeholderShown
             if placeholderId != sessionId {
