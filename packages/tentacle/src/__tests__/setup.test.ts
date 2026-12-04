@@ -326,6 +326,18 @@ describe("runSetup — coding agents", () => {
       expect(lines.some((l) => l.includes(name) && l.includes('not installed'))).toBe(true);
     }
   });
+
+  it("says the Claude app was found and what to do, instead of only \"not installed\"", async () => {
+    agentRounds = [[
+      { ...agent('claude', 'not_installed', 0), desktopApp: 'Claude', hint: 'The Claude app is installed, but Claude Code isn\'t set up in it yet.' },
+      agent('codex', 'not_installed', 0), agent('copilot', 'not_installed', 0), agent('pi', 'not_installed', 0),
+    ]];
+    mockSelect.mockResolvedValueOnce('continue');
+    await runSetup();
+    const lines = (console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.includes('Claude Code') && l.includes('Claude app found') && l.includes("isn't set up in it yet"))).toBe(true);
+    expect(lines.some((l) => l.includes('Codex') && l.includes('not installed'))).toBe(true);
+  });
 });
 
 describe("runSetup — direct flow (KRAKI_RELAY_URL set)", () => {

@@ -113,7 +113,7 @@ export async function checkAgent(
     if (app && agent.id === 'claude') {
       return {
         ...base, status: 'not_installed', desktopApp: 'Claude',
-        hint: 'The Claude app is installed, but Claude Code isn\'t set up in it yet. Open Claude, sign in, and open Claude Code once (or install Claude Code for Terminal), then check again.',
+        hint: 'The Claude app is installed, but Claude Code isn\'t set up in it yet. Open Claude, sign in, and open Claude Code (the Code tab) once, or install Claude Code for Terminal, then check again.',
       };
     }
     return { ...base, status: 'not_installed', hint: `Install ${agent.name}, then check again.` };

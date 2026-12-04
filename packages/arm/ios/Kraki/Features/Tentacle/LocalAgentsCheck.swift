@@ -37,7 +37,7 @@ final class LocalAgentsCheck {
         /// What to do next when only the desktop app is there.
         var desktopAppHint: String? {
             guard status == .notInstalled, desktopApp == "Claude" else { return nil }
-            return String(localized: "The Claude app is on this Mac, but Claude Code isn’t set up in it yet. Open Claude, sign in, and open Claude Code once (or install Claude Code for Terminal), then click Check Again.")
+            return String(localized: "The Claude app is on this Mac, but Claude Code isn’t set up in it yet. Open Claude, sign in, and open Claude Code (the Code tab) once, or install Claude Code for Terminal, then click Check Again.")
         }
     }
 

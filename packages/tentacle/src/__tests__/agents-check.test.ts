@@ -40,7 +40,7 @@ describe('Claude desktop app without Claude Code set up (QA p7 F4)', () => {
     const results = await runAgentsCheckWith(() => {}, deps);
     const claude = results.find((r) => r.id === 'claude')!;
     expect(claude).toMatchObject({ status: 'not_installed', desktopApp: 'Claude' });
-    expect(claude.hint).toMatch(/Claude app is installed.*open Claude Code once/);
+    expect(claude.hint).toMatch(/Claude app is installed.*open Claude Code \(the Code tab\) once/);
     expect(results.find((r) => r.id === 'codex')).toMatchObject({ status: 'not_installed', hint: 'Install Codex, then check again.' });
     expect(results.find((r) => r.id === 'codex')?.desktopApp).toBeUndefined();
   });
