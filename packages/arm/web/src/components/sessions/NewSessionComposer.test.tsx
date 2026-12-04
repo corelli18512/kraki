@@ -72,7 +72,7 @@ describe('NewSessionComposer', () => {
     useStore.getState().setDevices([{ id: 'computer', name: 'Office PC', role: 'tentacle', online: true }]);
     useStore.getState().setDeviceAgents('computer', [{ type: 'code', id: 'pi', models: [] }]);
     render(<NewSessionComposer />);
-    expect(screen.getByTestId('new-session-no-models')).toHaveTextContent('Pi on Office PC has no model it can use. On that computer, sign in to Pi (or update it), then run `kraki agents` to check.');
+    expect(screen.getByTestId('new-session-no-models')).toHaveTextContent('Pi on Office PC has no model it can use. On that computer, sign in to Pi (or update it), then run kraki agents to check.');
     await act(async () => { await i18next.changeLanguage('zh-Hans'); });
     expect(screen.getByTestId('new-session-no-models')).toHaveTextContent('Office PC 上的 Pi 没有可用的模型。');
     // With a model the hint goes away.

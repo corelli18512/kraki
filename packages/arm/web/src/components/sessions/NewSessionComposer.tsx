@@ -544,9 +544,11 @@ function StatusLine({ presenceKnown, thisPCStarting, thisPCOfflineByUser, starti
     if (agentWithoutModels === undefined) return null;
     return (
       <div className="ns-hint" role="status" data-testid="new-session-no-models">
-        {deviceName === undefined
-          ? t('composer.noModelsThisComputer', { agent: agentWithoutModels })
-          : t('composer.noModels', { agent: agentWithoutModels, deviceName })}
+        {isThisPC
+          ? t('composer.noModelsThisPc', { agent: agentWithoutModels })
+          : deviceName === undefined
+            ? t('composer.noModelsThisComputer', { agent: agentWithoutModels })
+            : t('composer.noModels', { agent: agentWithoutModels, deviceName })}
       </div>
     );
   }

@@ -13,8 +13,25 @@
         var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         if (dark) document.documentElement.classList.add('dark');
         // Boot screen language (below), set before the app's stylesheet,
-        // which blocks later scripts while it downloads.
-        if (/^zh/i.test(navigator.language || '')) document.documentElement.classList.add('kraki-boot-zh');
+        // which blocks later scripts while it downloads. Same rule as the app
+        // (src/i18n): the saved choice, else the first supported browser
+        // language; Traditional Chinese is not shown as Simplified.
+        var lang = null;
+        try { lang = localStorage.getItem('kraki-language'); } catch (e) { /* storage blocked */ }
+        if (lang !== 'en' && lang !== 'zh-Hans') {
+          lang = 'en';
+          var tags = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+          for (var i = 0; i < tags.length; i++) {
+            var parts = String(tags[i]).toLowerCase().split(/[-_]/);
+            if (parts[0] === 'en') break;
+            if (parts[0] === 'zh') {
+              if (parts.indexOf('hant') >= 0 || parts.indexOf('tw') >= 0 || parts.indexOf('hk') >= 0 || parts.indexOf('mo') >= 0) continue;
+              lang = 'zh-Hans';
+              break;
+            }
+          }
+        }
+        if (lang === 'zh-Hans') document.documentElement.classList.add('kraki-boot-zh');
       })();
     </script>
     <style>
@@ -24,11 +41,12 @@
       #kraki-boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #ffffff; color: #64748b; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; text-align: center; padding: 24px; }
       .dark #kraki-boot { background: #020617; color: #94a3b8; }
       #kraki-boot .spin { width: 22px; height: 22px; border: 2.5px solid rgba(100, 116, 139, 0.25); border-top-color: #2384d4; border-radius: 50%; animation: kraki-boot-spin 0.9s linear infinite; }
-      #kraki-boot .slow { max-width: 320px; font-size: 13px; opacity: 0; animation: kraki-boot-show 0.4s 6s forwards; }
+      #kraki-boot .slow, #kraki-boot .stuck { max-width: 320px; font-size: 13px; opacity: 0; visibility: hidden; animation: kraki-boot-show 0.4s 6s forwards; }
+      #kraki-boot .stuck { animation-delay: 90s; }
       #kraki-boot .zh, .kraki-boot-zh #kraki-boot .en { display: none; }
       .kraki-boot-zh #kraki-boot .zh { display: inline; }
       @keyframes kraki-boot-spin { to { transform: rotate(360deg); } }
-      @keyframes kraki-boot-show { to { opacity: 1; } }
+      @keyframes kraki-boot-show { to { opacity: 1; visibility: visible; } }
       @media (prefers-reduced-motion: reduce) { #kraki-boot .spin { animation-duration: 3s; } }
     </style>
     <title>Kraki — Agent Control</title>
@@ -43,7 +61,8 @@
     <meta property="og:type" content="website" />
   </head>
   <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
-    <div id="root"><div id="kraki-boot" role="status" aria-live="polite"><div class="spin" aria-hidden="true"></div><div><span class="en">Loading Kraki…</span><span class="zh" lang="zh-CN">正在加载 Kraki…</span></div><div class="slow"><span class="en">Still loading. On a slow connection this can take a minute.</span><span class="zh" lang="zh-CN">仍在加载。网络较慢时可能需要一分钟。</span></div></div></div>
+    <div id="root"><div id="kraki-boot" role="status" aria-live="polite"><div class="spin" aria-hidden="true"></div><div><span class="en">Loading Kraki…</span><span class="zh" lang="zh-CN">正在加载 Kraki…</span></div><div class="slow"><span class="en">Still loading. On a slow connection this can take a minute.</span><span class="zh" lang="zh-CN">仍在加载。网络较慢时可能需要一分钟。</span></div><div class="stuck"><span class="en">Still nothing? Check your connection and reload the page.</span><span class="zh" lang="zh-CN">还是没有加载出来？请检查网络连接，然后刷新页面。</span></div></div></div>
+    <noscript><div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fff;color:#334155;font:15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;padding:24px;text-align:center">Kraki needs JavaScript. Turn it on for this site and reload. · Kraki 需要 JavaScript，请为此网站启用后刷新页面。</div></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
