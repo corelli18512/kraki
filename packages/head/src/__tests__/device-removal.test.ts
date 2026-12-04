@@ -71,6 +71,27 @@ describe('removed computers', () => {
     expect(await signIn).toMatchObject({ ok: false, code: 'device_removed' });
     expect(storage.getDevice('dev_mac')).toBeFalsy();
     expect(storage.isRemovedDevice('dev_mac')).toBe(true);
+    expect(storage.getUser('u1')?.username).toBe('priya');
+  });
+
+  it('an account deleted while a sign-in waits for its provider stays deleted (review of #720)', async () => {
+    let release!: () => void;
+    const providers = new Map();
+    providers.set('github', {
+      name: 'slow',
+      authenticate: () => new Promise((resolve) => { release = () => resolve({ ok: true, user: { id: 'u1', login: 'priya', provider: 'slow' } }); }),
+    });
+    const slowBackend = new LocalAuthBackend({ storage, authProviders: providers });
+    const signIn = slowBackend.authenticate(
+      { method: 'github_token', token: 't' } as never,
+      { name: 'Priya’s Mac', role: 'tentacle', kind: 'desktop', deviceId: 'dev_mac', publicKey: KEY },
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    storage.deleteUser('u1');
+    release();
+    expect(await signIn).toMatchObject({ ok: false, code: 'account_deleted' });
+    expect(storage.getDevice('dev_mac')).toBeFalsy();
+    expect(storage.getUser('u1')).toBeFalsy();
   });
 
   it('signing in again with the account credential clears the removal', async () => {

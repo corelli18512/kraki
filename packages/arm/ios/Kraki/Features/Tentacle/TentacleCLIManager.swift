@@ -816,6 +816,12 @@ extension TentacleCLIManager {
 
     nonisolated static let removedFromAccountMessage = String(localized: "This Mac was removed from your Kraki account. To run agents here again, sign out (Settings › Account) and sign in.")
 
+    /// Whether starting the service again can fix this error. Not for a Mac
+    /// removed from the account: only signing in again does.
+    nonisolated static func retryHelps(_ message: String) -> Bool {
+        message != removedFromAccountMessage
+    }
+
     /// `kraki status --json`: no config because the service signed this Mac
     /// out after Devices › Remove.
     nonisolated static func removedFromAccount(config: [String: Any]?) -> Bool {
@@ -936,21 +942,22 @@ extension TentacleCLIManager {
         await reRegisterBuiltIn()
     }
 
-    /// Remember that the built-in job failed to come up (Try Again repairs
-    /// it), logging it once.
     /// The service signed this Mac out because it was removed from the
     /// account (Devices › Remove): say so, instead of a service that never
     /// comes up (it waits for a setup that only signing in runs).
     private func explainRemovedFromAccount(_ config: [String: Any]?) -> DaemonState {
-        if mode == .builtIn, Self.removedFromAccount(config: config) {
+        if mode == .builtIn, BuiltInTentacle.thisMacRole != .remoteOnly, Self.removedFromAccount(config: config) {
             daemonState = .error(Self.removedFromAccountMessage)
         }
         return daemonState
     }
 
+    /// Remember that the built-in job failed to come up (Try Again repairs
+    /// it), logging it once. Not for a Mac removed from the account: only
+    /// signing in again helps there, and Try Again would re-register.
     private func noteHelperStartFailure(_ state: DaemonState) {
         let failed: Bool
-        if case .error = state { failed = true } else { failed = false }
+        if case .error(let message) = state { failed = Self.retryHelps(message) } else { failed = false }
         if failed, !helperFailedToStart { KLog.diag("[Tentacle] built-in daemon registered but still not running") }
         helperFailedToStart = failed
     }

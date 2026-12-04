@@ -611,6 +611,18 @@ export class LocalAuthBackend implements AuthBackend {
     return this.completeAuth(authUser, device, 'pairing', headRegion, clientIp, true);
   }
 
+  /** The account was deleted, or (for a sign-in that started before it) the
+   *  computer was removed, while a sign-in was awaiting something. */
+  private refusedDuringSignIn(deviceId: string | undefined, removedBefore: boolean): AuthOutcome | null {
+    if (deviceId === undefined) return null;
+    if (this.storage.isDeletedDevice(deviceId)) return ACCOUNT_DELETED;
+    if (!removedBefore && this.storage.isRemovedDevice(deviceId)) {
+      getLogger().info('Sign-in refused: the device was removed while it signed in', { deviceId });
+      return DEVICE_REMOVED;
+    }
+    return null;
+  }
+
   private async completeAuth(
     authUser: AuthUser,
     device: DeviceInfo,
@@ -622,6 +634,11 @@ export class LocalAuthBackend implements AuthBackend {
   ): Promise<AuthOutcome> {
     const logger = getLogger();
 
+    // Decided while this sign-in waited for its provider (GitHub), before
+    // anything is written.
+    const refusedEarly = this.refusedDuringSignIn(device.deviceId, removedBefore);
+    if (refusedEarly) return refusedEarly;
+
     // A first sign-in straight at this head (the web app, iPhone and Mac
     // apps connect to the main relay) gets its region the way resolveLogin
     // picks one; the region check below then redirects the device there. A
@@ -630,6 +647,10 @@ export class LocalAuthBackend implements AuthBackend {
       && !authUser.region && !this.storage.getUser(authUser.id)?.region
       ? await this.ipSignupRegion(clientIp)
       : undefined;
+
+    // ...and while it looked up the sign-up region.
+    const refused = this.refusedDuringSignIn(device.deviceId, removedBefore);
+    if (refused) return refused;
 
     // Upsert user — assign region on first auth if not yet set (read after
     // the lookup: a concurrent sign-in may have assigned it meanwhile)
@@ -645,10 +666,6 @@ export class LocalAuthBackend implements AuthBackend {
     // Register device before region check so the deviceId is available
     // for challenge auth after a wrong_region redirect
     const deviceId = device.deviceId ?? `dev_${uuid().slice(0, 12)}`;
-    if (!removedBefore && this.storage.isRemovedDevice(deviceId)) {
-      logger.info('Sign-in refused: the device was removed while it signed in', { deviceId });
-      return DEVICE_REMOVED;
-    }
     try {
       this.storage.upsertDevice(
         deviceId, authUser.id, device.name, device.role,
