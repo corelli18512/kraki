@@ -48,14 +48,17 @@ struct MacUpdateFeedFailover {
         return urls[(index[channel] ?? 0) % urls.count]
     }
 
-    static func isFeedError(_ error: NSError?) -> Bool {
-        guard let error else { return false }
+    /// `feedLoaded`: the feed was read in this cycle. SUDownloadError also
+    /// reports a failed download of the update itself, which says nothing
+    /// about the feed.
+    static func isFeedError(_ error: NSError?, feedLoaded: Bool = false) -> Bool {
+        guard let error, !feedLoaded else { return false }
         return error.domain == sparkleErrorDomain && feedErrorCodes.contains(error.code)
     }
 
     /// Sparkle finished a check. A working feed is kept for later checks.
-    mutating func cycleFinished(channel: MacUpdateChannel, error: NSError?, background: Bool) -> NextStep {
-        guard Self.isFeedError(error) else {
+    mutating func cycleFinished(channel: MacUpdateChannel, error: NSError?, background: Bool, feedLoaded: Bool = false) -> NextStep {
+        guard Self.isFeedError(error, feedLoaded: feedLoaded) else {
             retried = false
             return .none
         }
@@ -93,8 +96,13 @@ final class MacUpdateReminder {
 
     /// Kraki shows it (not Sparkle) and the alert hasn't been in front yet.
     @ObservationIgnored private(set) var awaitingAttention = false
-    /// First-run setup is on screen (signed out): no update alert on top of it.
-    @ObservationIgnored var inSetup = false
+    /// First-run setup is on screen (signed out, or the "Connect your phone"
+    /// step after sign-in): no update alert on top of it. Asked when needed,
+    /// so it is right also while the window is closed (MacApp wires it).
+    @ObservationIgnored var isInSetup: () -> Bool = {
+        UserDefaults.standard.bool(forKey: MacConnectPhoneStep.pendingKey)
+    }
+    var inSetup: Bool { isInSetup() }
     /// Brings Sparkle's update alert to the front (MacUpdateController).
     @ObservationIgnored var showUpdate: (() -> Void)?
     /// Posts the notification; tests replace it.

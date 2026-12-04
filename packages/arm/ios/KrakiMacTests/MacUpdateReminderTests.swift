@@ -60,10 +60,28 @@ final class MacUpdateReminderTests: XCTestCase {
         }
     }
 
+    /// Review of #719: SUDownloadError also reports a failed download of the
+    /// update archive. The feed was read then, so it stays.
+    func testFailedArchiveDownloadKeepsTheFeed() {
+        var feeds = MacUpdateFeedFailover()
+        XCTAssertEqual(feeds.cycleFinished(channel: .stable, error: sparkleError(2001), background: true, feedLoaded: true), .none)
+        XCTAssertEqual(feeds.url(for: .stable), MacUpdateChannel.stableMirrorFeedURL)
+        XCTAssertFalse(MacUpdateFeedFailover.isFeedError(sparkleError(2001), feedLoaded: true))
+        XCTAssertTrue(MacUpdateFeedFailover.isFeedError(sparkleError(2001), feedLoaded: false))
+    }
+
     func testSingleFeedChannelNeverRetries() {
         var feeds = MacUpdateFeedFailover()
         XCTAssertEqual(feeds.cycleFinished(channel: .dogfood, error: sparkleError(2001), background: true), .none)
         XCTAssertEqual(feeds.url(for: .dogfood), MacUpdateChannel.dogfoodFeedURL)
+    }
+
+    /// A modal alert keeps the Dock icon (and Kraki in front): Sparkle's
+    /// download error was hidden while it blocked a menu-bar-only Kraki.
+    func testModalAlertKeepsTheDockIcon() {
+        XCTAssertEqual(MacPresenceController.activationPolicy(appWindows: 0, modalWindowShown: false), .accessory)
+        XCTAssertEqual(MacPresenceController.activationPolicy(appWindows: 0, modalWindowShown: true), .regular)
+        XCTAssertEqual(MacPresenceController.activationPolicy(appWindows: 1, modalWindowShown: false), .regular)
     }
 
     // MARK: Who shows a scheduled update
@@ -89,6 +107,7 @@ final class MacUpdateReminderTests: XCTestCase {
         reminder.removeNotification = { probe.removed += 1 }
         reminder.showUpdate = { probe.shown += 1 }
         reminder.notificationsEnabled = { notifications }
+        reminder.isInSetup = { false }
         return reminder
     }
 
@@ -131,12 +150,13 @@ final class MacUpdateReminderTests: XCTestCase {
     func testNoAlertDuringSetup() {
         let probe = Probe()
         let reminder = makeReminder(probe)
-        reminder.inSetup = true
+        var inSetup = true
+        reminder.isInSetup = { inSetup }
         reminder.updateFound(version: "0.2.97", shownBySparkle: false, userInitiated: false)
         reminder.appBecameActive()
         XCTAssertEqual(probe.shown, 0)
         XCTAssertEqual(reminder.availableVersion, "0.2.97")
-        reminder.inSetup = false
+        inSetup = false
         reminder.appBecameActive()
         XCTAssertEqual(probe.shown, 1)
     }

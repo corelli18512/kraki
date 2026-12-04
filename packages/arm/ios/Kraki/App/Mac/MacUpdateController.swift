@@ -19,6 +19,8 @@ final class MacUpdateController: NSObject, SPUUpdaterDelegate, @preconcurrency S
 
     private var started = false
     private var feeds = MacUpdateFeedFailover()
+    /// The feed was read in the current update cycle.
+    private var feedLoadedThisCycle = false
 
     private(set) lazy var controller: SPUStandardUpdaterController = {
         SPUStandardUpdaterController(
@@ -85,11 +87,19 @@ final class MacUpdateController: NSObject, SPUUpdaterDelegate, @preconcurrency S
         feeds.url(for: MacUpdateChannel.stored())
     }
 
+    func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
+        feedLoadedThisCycle = true
+    }
+
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         let nsError = error as NSError?
         let channel = MacUpdateChannel.stored()
-        let next = feeds.cycleFinished(channel: channel, error: nsError, background: updateCheck == .updatesInBackground)
-        if MacUpdateFeedFailover.isFeedError(nsError) {
+        let feedLoaded = feedLoadedThisCycle
+        feedLoadedThisCycle = false
+        let next = feeds.cycleFinished(
+            channel: channel, error: nsError, background: updateCheck == .updatesInBackground, feedLoaded: feedLoaded
+        )
+        if MacUpdateFeedFailover.isFeedError(nsError, feedLoaded: feedLoaded) {
             KLog.diag("[Updates] feed failed (\(nsError?.code ?? 0)); next feed \(feeds.url(for: channel))")
         }
         if next == .retryInBackground {
@@ -97,8 +107,9 @@ final class MacUpdateController: NSObject, SPUUpdaterDelegate, @preconcurrency S
         }
     }
 
-    /// Sparkle still counts the finishing session as in progress while it
-    /// reports the end of the cycle, and refuses a new check until then.
+    /// Right after a cycle ends Sparkle may still (or again) have a session
+    /// in progress and refuses a new check then (seen with 2.9.5 in a VM):
+    /// wait until it is idle.
     private func checkInBackgroundWhenIdle(_ updater: SPUUpdater, attemptsLeft: Int = 20) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
@@ -162,6 +173,20 @@ final class MacUpdateController: NSObject, SPUUpdaterDelegate, @preconcurrency S
 
     func standardUserDriverWillFinishUpdateSession() {
         MacUpdateReminder.shared.sessionFinished()
+    }
+
+    // Sparkle's modal alerts ("An error occurred while downloading the
+    // update", "You're up to date") follow something the person did. A
+    // menu-bar-only Kraki would keep them out of sight while they block the
+    // app: bring Kraki forward for them, and let the Dock icon follow the
+    // windows again afterwards.
+    func standardUserDriverWillShowModalAlert() {
+        if NSApp.activationPolicy() == .accessory { NSApp.setActivationPolicy(.regular) }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func standardUserDriverDidShowModalAlert() {
+        MacPresenceController.shared.updateActivationPolicy()
     }
 }
 #endif

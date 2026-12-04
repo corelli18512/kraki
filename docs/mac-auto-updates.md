@@ -27,7 +27,9 @@ Stable is read from two copies of the same signed appcast, in this order:
 1. `https://kraki.chat/mac/appcast.xml`: kraki.chat copies the appcast byte for byte every 5 minutes (`deploy/kraki-download-links.sh` in the kraki-landing repo). raw.githubusercontent.com times out from mainland China without a proxy (QA w0 P1-5).
 2. `https://raw.githubusercontent.com/corelli18512/kraki/mac-updates/appcast.xml`: the original, which release.yml publishes.
 
-When a copy can't be fetched or isn't a valid signed feed (`SUDownloadError`, `SUAppcastParseError`, `SUAppcastError`), the next check uses the other copy, and a scheduled check is retried at once with it. The working copy is kept for the rest of the run. `SURequireSignedFeed` makes a tampered copy fail like an unreachable one. Kraki's built-in tentacle reads the copies in the same order when it reports "Kraki for Mac x is available" to other devices (`update-status.ts`).
+Sparkle's own modal alerts (a failed update download, "You're up to date") bring Kraki forward, and a modal alert keeps the Dock icon while it is up: a menu-bar-only Kraki used to hide the download error while it blocked the app.
+
+When a copy can't be fetched or isn't a valid signed feed (`SUDownloadError`, `SUAppcastParseError`, `SUAppcastError`), the next check uses the other copy, and a scheduled check is retried at once with it. The working copy is kept for the rest of the run. A failed download of the update itself (also `SUDownloadError`) doesn't count: the feed was read in that cycle. A copy that stops refreshing is still a valid feed and can't be detected by the app, so the release job checks that kraki.chat serves the new appcast and warns if it doesn't. `SURequireSignedFeed` makes a tampered copy fail like an unreachable one. Kraki's built-in tentacle reads the copies in the same order when it reports "Kraki for Mac x is available" to other devices (`update-status.ts`).
 
 The `mac-updates` branch contains only the generated appcast. Release archives remain GitHub Release assets.
 

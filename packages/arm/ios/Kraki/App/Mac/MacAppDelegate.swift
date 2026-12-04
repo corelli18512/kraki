@@ -299,8 +299,17 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         presenceObservers.append(center.addObserver(
             forName: NSWindow.willCloseNotification, object: nil, queue: .main
         ) { note in
-            guard let window = note.object as? NSWindow,
-                  !(window is NSPanel), window.styleMask.contains(.titled) else { return }
+            guard let window = note.object as? NSWindow else { return }
+            // A modal alert that kept the Dock icon (updateActivationPolicy)
+            // is gone once its modal session ends.
+            if window is NSPanel {
+                guard window == NSApp.modalWindow else { return }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { presence.updateActivationPolicy() }
+                }
+                return
+            }
+            guard window.styleMask.contains(.titled) else { return }
             // The closing window still counts as visible until this returns.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
