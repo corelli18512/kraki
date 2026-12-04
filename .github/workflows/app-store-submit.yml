@@ -1,0 +1,50 @@
+name: Submit iPhone build to App Review
+
+# Manual: attach a TestFlight build to an App Store version and submit it for
+# review (scripts/release/app-store-submit.mjs). Run with submit=false first:
+# it only reads and prints what it would do.
+on:
+  workflow_dispatch:
+    inputs:
+      app_store_version:
+        description: App Store version (e.g. 1.0.2); What's New comes from release-notes/app-store-<version>.md
+        required: true
+      build_version:
+        description: Build's marketing version, as uploaded by ios-testflight (e.g. 0.1.49)
+        required: true
+      build_number:
+        description: Build number (optional; default the newest processed build of that version)
+        required: false
+      submit:
+        description: Submit for review (false = dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ios-release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - name: Submit
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
+          APP_STORE_VERSION: ${{ inputs.app_store_version }}
+          BUILD_VERSION: ${{ inputs.build_version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          set -euo pipefail
+          args=("$APP_STORE_VERSION" "$BUILD_VERSION")
+          if [ -n "$BUILD_NUMBER" ]; then args+=(--build "$BUILD_NUMBER"); fi
+          if [ "$SUBMIT" = "true" ]; then args+=(--submit); fi
+          node scripts/release/app-store-submit.mjs "${args[@]}"
