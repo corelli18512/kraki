@@ -246,9 +246,11 @@ struct TentaclePane: View {
                 Text(msg)
                     .font(.caption)
                     .foregroundStyle(Color.textSecondary)
-                Button("Retry") { Task { await tentacleCLI.startDaemon() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.krakiPrimary)
+                if TentacleCLIManager.retryHelps(msg) {
+                    Button("Retry") { Task { await tentacleCLI.startDaemon() } }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.krakiPrimary)
+                }
             }
         }
     }

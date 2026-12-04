@@ -629,6 +629,21 @@ describe('CLI status', () => {
     expect(JSON.parse(stdoutOutput.join('').trim()).daemon.relayIssue).toBe('device_replaced');
   });
 
+  it('says why there is no config when the daemon signed this computer out (B12)', async () => {
+    const { mkdirSync, mkdtempSync, writeFileSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
+    mkdirSync(process.env.KRAKI_HOME ?? tmpdir(), { recursive: true });
+    const home = mkdtempSync(join(process.env.KRAKI_HOME ?? tmpdir(), 'signedout-'));
+    mockGetKrakiHome.mockReturnValue(home);
+    mockGetDaemonStatus.mockReturnValue({ running: false, pid: null });
+    mockLoadConfig.mockReturnValue(null);
+    await runCli(['status', '--json']);
+    expect(JSON.parse(stdoutOutput.join('').trim()).config).toEqual({ exists: false });
+    stdoutOutput = [];
+    writeFileSync(join(home, 'signed-out.json'), JSON.stringify({ reason: 'device_removed', at: '2026-12-04T00:00:00Z' }));
+    await runCli(['status', '--json']);
+    expect(JSON.parse(stdoutOutput.join('').trim()).config).toEqual({ exists: false, signedOutReason: 'device_removed' });
+  });
+
   it('warns about a PAC or SOCKS proxy Kraki cannot use (K-328)', async () => {
     mockGetDaemonStatus.mockReturnValue({ running: false, pid: null });
     mockLoadConfig.mockReturnValue(null);

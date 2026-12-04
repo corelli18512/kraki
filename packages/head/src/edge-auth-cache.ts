@@ -368,5 +368,5 @@ export class EdgeAuthCache {
  *  local trust. A wrong signature from some other socket must not. */
 export function isDeviceRejection(code: string | undefined): boolean {
   return code === 'unknown_device' || code === 'device_not_found' || code === 'account_deleted'
-    || code === 'wrong_region' || code === 'user_not_found';
+    || code === 'device_removed' || code === 'wrong_region' || code === 'user_not_found';
 }

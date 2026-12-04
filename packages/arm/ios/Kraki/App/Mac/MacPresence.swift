@@ -145,7 +145,8 @@ extension TentacleCLIManager {
     var canGoOnline: Bool {
         guard case .available = installState else { return false }
         switch onlineStatus {
-        case .offline, .problem, .needsLoginItems: return true
+        case .problem(let message): return TentacleCLIManager.retryHelps(message)
+        case .offline, .needsLoginItems: return true
         default: return false
         }
     }

@@ -48,11 +48,23 @@ describe('PR577 round2 Tentacle revocation wire compatibility', () => {
     expect(auth.auth).toEqual({ method: 'github_token', token: 'qa-token' });
     expect(auth.device.deviceId).toBe('r2-t');
   });
+  it('device_removed (Devices › Remove) with a saved token signs out once and never signs in again (B12)', async () => {
+    const c = client('qa-token'); const removed = vi.fn(); const fatal = vi.fn();
+    c.onDeviceRemoved = removed; c.onFatalError = fatal; c.connect(); sockets[0].emit('open');
+    sockets[0].emit('message', Buffer.from(JSON.stringify({ type: 'auth_error', code: 'device_removed', message: 'removed' })));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(removed).toHaveBeenCalledTimes(1); expect(removed).toHaveBeenCalledWith(true); expect(fatal).not.toHaveBeenCalled();
+    // No second socket, so no token sign-in that would undo the removal.
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].sent.map((f: string) => JSON.parse(f).auth?.method).filter(Boolean)).toEqual(['challenge']);
+  });
   it('unknown_device without token stops exactly once without an infinite reconnect loop', async () => {
     const c = client(); const removed = vi.fn(); c.onDeviceRemoved = removed; c.connect(); sockets[0].emit('open');
     sockets[0].emit('message', Buffer.from(JSON.stringify({ type: 'auth_error', code: 'unknown_device', message: 'removed' })));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(removed).toHaveBeenCalledTimes(1); expect(sockets).toHaveLength(1);
+    // Not confirmed by the relay: the daemon keeps its config (review of #720).
+    expect(removed).toHaveBeenCalledWith(false);
   });
 });
 
