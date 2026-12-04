@@ -78,6 +78,14 @@ const MAX_PAIRING_TOKENS_PER_USER = 5;
 
 /** Auth answer for a device of a deleted account: clients sign out and stop
  *  reconnecting instead of re-creating the account. */
+/** Devices › Remove on a computer. Not retryable: the computer signs out
+ *  (Tentacle) instead of signing in again with the credential it keeps. */
+export const DEVICE_REMOVED = {
+  ok: false as const,
+  code: 'device_removed',
+  message: 'This computer was removed from your Kraki account. Run `kraki` to sign in again (update Kraki first if it says this again).',
+};
+
 const ACCOUNT_DELETED = {
   ok: false as const,
   code: 'account_deleted',
@@ -157,6 +165,7 @@ export class LocalAuthBackend implements AuthBackend {
   ): Promise<ChallengeOutcome> {
     if (this.storage.isDeletedDevice(deviceId)) return ACCOUNT_DELETED;
     const device = this.storage.getDevice(deviceId);
+    if (!device && this.storage.isRemovedDevice(deviceId)) return DEVICE_REMOVED;
     if (!device || !device.publicKey) {
       return { ok: false, code: 'unknown_device', message: 'Unknown device' };
     }
@@ -178,6 +187,7 @@ export class LocalAuthBackend implements AuthBackend {
     const logger = getLogger();
     if (this.storage.isDeletedDevice(deviceId)) return ACCOUNT_DELETED;
     const device = this.storage.getDevice(deviceId);
+    if (!device && this.storage.isRemovedDevice(deviceId)) return DEVICE_REMOVED;
     if (!device || !device.publicKey) {
       return { ok: false, code: 'device_not_found', message: 'Device not found' };
     }
@@ -308,6 +318,7 @@ export class LocalAuthBackend implements AuthBackend {
       if (renew === true) renewAsked = true;
       if (this.storage.isDeletedDevice(id)) { statuses[id] = 'account_deleted'; continue; }
       const device = this.storage.getDevice(id);
+      if (!device && this.storage.isRemovedDevice(id)) { statuses[id] = 'device_removed'; continue; }
       if (!device || !device.publicKey) { statuses[id] = 'unknown_device'; continue; }
       // Same id, another account: for the edge's copy this device is gone.
       if (userId !== undefined && userId !== device.userId) { statuses[id] = 'unknown_device'; continue; }
@@ -338,6 +349,7 @@ export class LocalAuthBackend implements AuthBackend {
     if (!device || device.userId !== userId) return false;
     this.storage.deleteDevice(deviceId);
     this.storage.deletePushTokensForDevice(deviceId);
+    if (device.role === 'tentacle') this.storage.markDeviceRemoved(deviceId, userId);
     return true;
   }
 
@@ -636,6 +648,9 @@ export class LocalAuthBackend implements AuthBackend {
       logger.warn('Device registration failed', { error: (err as Error).message });
       return { ok: false, code: 'device_registration_failed', message: (err as Error).message };
     }
+    // Signed in again with the account's credential (a removed computer's
+    // daemon never does this by itself: it is told `device_removed` first).
+    this.storage.clearRemovedDevice(deviceId);
 
     // Region check — include deviceId so client can use challenge auth after redirect
     const regionCheck = this.checkRegion(authUser.id, headRegion);

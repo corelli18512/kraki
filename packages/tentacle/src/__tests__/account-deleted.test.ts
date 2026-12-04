@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { forgetDeletedAccount } from '../account-deleted.js';
+import { forgetDeletedAccount, readSignedOutReason } from '../account-deleted.js';
 
 describe('forgetDeletedAccount', () => {
   let home: string;
@@ -31,6 +31,16 @@ describe('forgetDeletedAccount', () => {
       expect(existsSync(join(home, name))).toBe(false);
     }
     expect(existsSync(join(home, 'sessions', 's1', 'messages.jsonl'))).toBe(true);
+  });
+
+  it('records why, so `kraki start` says "removed from your account" or "account deleted" (B12)', () => {
+    expect(readSignedOutReason()).toBe('account_deleted');
+    writeFileSync(join(home, 'config.json'), 'x');
+    forgetDeletedAccount('device_removed');
+    expect(existsSync(join(home, 'config.json'))).toBe(false);
+    expect(readSignedOutReason()).toBe('device_removed');
+    forgetDeletedAccount();
+    expect(readSignedOutReason()).toBe('account_deleted');
   });
 
   it('is fine when nothing is there', () => {

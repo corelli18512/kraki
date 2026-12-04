@@ -134,6 +134,34 @@ describe('edge device mirror', () => {
     expect(edgeStorage.getDevice(laptopId)).toBeFalsy();
   });
 
+  it('a computer removed through the edge is refused with device_removed, not signed in again (B12)', async () => {
+    const phone = await connect('Kraki iOS', 'app');
+    const laptop = await connect('corelli-mbp', 'tentacle');
+    const laptopId = laptop.deviceId;
+    laptop.close();
+    await wait(50);
+
+    phone.send({ type: 'remove_device', deviceId: laptopId });
+    await phone.waitFor('device_removed');
+    // The account service remembers it (it decides sign-ins); the edge's own
+    // storage does not need to.
+    expect(central.isRemovedDevice(laptopId)).toBe(true);
+    // What the computer's daemon gets through this edge at its next start.
+    const challenge = await head.authBackend.startChallenge(laptopId);
+    expect(challenge).toMatchObject({ ok: false, code: 'device_removed' });
+    // The account service tells other edges the same when they re-check it.
+    const statuses = await localBackend(central).deviceStatuses([{ id: laptopId }]);
+    expect(statuses.statuses[laptopId]).toBe('device_removed');
+    // A phone removed the same way is only forgotten (it pairs again).
+    const tablet = await connect('Kraki iPad', 'app');
+    const tabletId = tablet.deviceId;
+    tablet.close();
+    await wait(50);
+    phone.send({ type: 'remove_device', deviceId: tabletId });
+    await phone.waitFor('device_removed');
+    expect(central.isRemovedDevice(tabletId)).toBe(false);
+  });
+
   it('removes this edge\'s copy of a device the account service no longer has (K-140)', async () => {
     const phone = await connect('Kraki iOS', 'app');
     const laptop = await connect('corelli-mbp', 'tentacle');

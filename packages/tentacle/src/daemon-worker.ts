@@ -558,12 +558,19 @@ export async function startWorker(): Promise<WorkerResult> {
   };
 
   relay.onDeviceRemoved = () => {
-    logger.fatal('This computer was removed from your Kraki account. Run `kraki` to sign in again.');
+    // Devices › Remove says the computer "is signed out of your account":
+    // make it so. Forget the saved sign-in and identity (a removed, lost or
+    // sold computer must not sign in again by itself) and stop starting at
+    // login. Signing in again gives it a new identity.
+    logger.warn('This computer was removed from your Kraki account — signing it out and stopping. Run `kraki` to sign in again.');
     void (async () => {
+      const { forgetDeletedAccount, retireAutostart } = await import('./account-deleted.js');
+      forgetDeletedAccount('device_removed');
+      retireAutostart();
       await shutdown('device-removed').catch(() => {});
-      // Permanent: restarting cannot sign in again without the user.
-      const { PERMANENT_EXIT_CODE } = await import('./daemon-supervisor.js');
-      process.exit(PERMANENT_EXIT_CODE);
+      // Clean exit, as for a deleted account: supervisors don't restart it,
+      // and without a config the next `kraki` runs setup.
+      process.exit(0);
     })();
   };
 

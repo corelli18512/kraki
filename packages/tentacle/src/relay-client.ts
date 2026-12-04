@@ -617,10 +617,22 @@ export class RelayClient {
 
   /** Called once when the relay reports that the account was deleted. */
   onAccountDeleted: (() => void) | null = null;
-  /** The relay no longer knows this device and no credential remains to sign
-   *  in again (removed from the account while offline). Permanent until the
-   *  user runs setup; restarting cannot help. */
+  /** This computer was removed from the account (Devices › Remove): the
+   *  relay said `device_removed`, or it no longer knows this device and no
+   *  credential remains to sign in again. Permanent until the user signs in
+   *  again; restarting cannot help, and signing in again by itself with a
+   *  saved credential would undo the removal. */
   onDeviceRemoved: (() => void) | null = null;
+  private deviceRemovedHandled = false;
+
+  private deviceRemoved(): void {
+    if (this.deviceRemovedHandled) return;
+    this.deviceRemovedHandled = true;
+    logger.warn('This computer was removed from the Kraki account; disconnecting for good');
+    this.disconnect();
+    if (this.onDeviceRemoved) this.onDeviceRemoved();
+    else this.onFatalError?.('This computer was removed from your Kraki account. Run `kraki` to sign in again.');
+  }
 
   private handleMessage(msg: Record<string, unknown>): void {
     if (msg.type === 'auth_ok') {
@@ -658,6 +670,12 @@ export class RelayClient {
         this.accountDeleted();
         return;
       }
+      // Removed from the account (Devices › Remove). Never fall back to the
+      // saved credential here: that is what brought removed computers back.
+      if (authError.code === 'device_removed') {
+        this.deviceRemoved();
+        return;
+      }
       if (authError.code === 'wrong_region' && authError.redirect) {
         if (!isAcceptableRegionRedirect(this.options.relayUrl, authError.redirect)) {
           logger.warn({ to: authError.redirect }, 'Ignoring region redirect to an untrusted relay');
@@ -675,11 +693,12 @@ export class RelayClient {
           // Removed from the account (e.g. while offline) and no token to sign
           // in again with: nothing will ever succeed until the user signs in.
           logger.warn('This computer was removed from the account and has no saved sign-in');
-          this.disconnect();
-          if (this.onDeviceRemoved) this.onDeviceRemoved();
-          else this.onFatalError?.('This computer was removed from your Kraki account. Run `kraki` to sign in again.');
+          this.deviceRemoved();
           return;
         }
+        // A relay without removal records (older, or self-hosted): the device
+        // is just unknown there (lost database, another region), so register
+        // it again.
         logger.warn('Challenge auth rejected for unknown device; retrying with full auth');
         this.preferChallengeAuth = false;
         this.ws?.close();
