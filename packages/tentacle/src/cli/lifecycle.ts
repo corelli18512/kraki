@@ -412,9 +412,14 @@ export async function silentStart(config: KrakiConfig): Promise<void> {
   const connection = await waitForDaemonConnection();
   connecting.stop();
   if (connection === 'signed-out') {
+    const { readSignedOutReason } = await import('../account-deleted.js');
     console.log('');
-    console.log(chalk.yellow('  This computer was signed out: its Kraki account was deleted.'));
-    console.log(chalk.dim('  Run `kraki` to set Kraki up again.'));
+    console.log(chalk.yellow(readSignedOutReason() === 'device_removed'
+      ? '  This computer was signed out: it was removed from your Kraki account.'
+      : '  This computer was signed out: its Kraki account was deleted.'));
+    console.log(chalk.dim(readSignedOutReason() === 'device_removed'
+      ? '  Run `kraki` to sign in again.'
+      : '  Run `kraki` to set Kraki up again.'));
     process.exitCode = 1;
     return;
   }

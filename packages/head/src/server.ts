@@ -700,8 +700,9 @@ export class HeadServer {
    *  redirect; new key: the next sign-in refreshes it remotely). */
   revokeDevice(revocation: EdgeRevocation): void {
     const { deviceId } = revocation;
-    // A fresh challenge for a removed device answers `unknown_device`, which
-    // every client handles (a Tentacle re-signs in with its token).
+    // A fresh challenge for a removed phone or browser answers
+    // `unknown_device`, for a removed computer `device_removed` (it signs
+    // out); both pass through unchanged.
     const code = revocation.code === 'device_not_found' ? 'unknown_device' : revocation.code;
     const keepsDevice = code === 'wrong_region' || code === 'key_changed' || revocation.supersededOnly === true;
     getLogger().warn('Revoking locally trusted device', { deviceId, code });

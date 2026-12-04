@@ -194,6 +194,8 @@ export function loadConfig(): KrakiConfig | null {
 export function saveConfig(config: KrakiConfig): void {
   getConfigDir();
   writeFileSync(getConfigPath(), JSON.stringify(normalizeConfig(config), null, 2) + '\n', 'utf8');
+  // Set up again: why it was signed out (account-deleted.ts) no longer applies.
+  try { unlinkSync(join(getKrakiHome(), 'signed-out.json')); } catch { /* none */ }
 }
 
 // ── Channel key ─────────────────────────────────────────

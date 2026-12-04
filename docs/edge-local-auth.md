@@ -27,13 +27,16 @@ public key still matches this edge's device mirror:
    verifies answers to nonces it issued itself, so the edge's nonce cannot
    be re-verified there). `ok` alone does not extend the answer's age (only
    a renewal, 5., does; this check asks for one too when it is due); a rejection
-   (`unknown_device`, `account_deleted`, `wrong_region`, `key_changed`)
+   (`unknown_device`, `device_removed`, `account_deleted`, `wrong_region`, `key_changed`)
    forgets the device and closes its socket, as the 5-minute poll below
    does. Transient errors change nothing.
 4. Every 5 minutes the edge posts every cached device (id, the account it
    trusts it for, its signing-key fingerprint) to `/api/devices/status` on
-   the account service. Answers: `ok`; `unknown_device` (removed, or the id
-   now belongs to another account) → forget + close with that auth error;
+   the account service. Answers: `ok`; `device_removed` (a computer removed
+   in Devices › Remove: its daemon signs out instead of signing in again
+   with its saved credential) or `unknown_device` (a removed phone or
+   browser, or the id now belongs to another account) → forget + close with
+   that auth error;
    `account_deleted`; `wrong_region` (with the redirect); `key_changed` →
    forget and close (1012) so the device signs in again remotely. Before
    each poll the edge drops cached devices whose answer is older than 24

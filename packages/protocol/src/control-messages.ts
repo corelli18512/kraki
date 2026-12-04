@@ -71,6 +71,8 @@ export type AuthErrorCode =
   | 'user_not_found'
   | 'device_registration_failed'
   | 'account_deleted'
+  /** Devices › Remove on this computer: sign out, don't sign in again by itself. */
+  | 'device_removed'
   | 'wrong_region';
 
 export interface AuthErrorMessage {
