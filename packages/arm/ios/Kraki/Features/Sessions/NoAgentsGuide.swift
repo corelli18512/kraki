@@ -10,11 +10,11 @@ struct AgentInstallLink: Identifiable {
 
     static let all: [AgentInstallLink] = [
         AgentInstallLink(id: "claude", name: "Claude Code",
-                         url: URL(string: "https://code.claude.com/docs/en/setup")!),
+                         url: URL(string: "https://code.claude.com/docs/en/quickstart")!),
         AgentInstallLink(id: "codex", name: "Codex",
-                         url: URL(string: "https://developers.openai.com/codex/cli")!),
+                         url: URL(string: "https://github.com/openai/codex#readme")!),
         AgentInstallLink(id: "copilot", name: "GitHub Copilot CLI",
-                         url: URL(string: "https://github.com/features/copilot/cli")!),
+                         url: URL(string: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli")!),
         AgentInstallLink(id: "pi", name: "Pi",
                          url: URL(string: "https://github.com/earendil-works/pi#readme")!),
     ]

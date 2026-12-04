@@ -26,9 +26,9 @@ export interface AgentResult {
 }
 
 export const AGENT_CATALOG = [
-  { id: 'claude', name: 'Claude Code', maker: 'Anthropic', blurbKey: 'agents.claudeBlurb', detectKey: 'agents.claudeDetect', installUrl: 'https://code.claude.com/docs/en/setup' },
-  { id: 'codex', name: 'Codex', maker: 'OpenAI', blurbKey: 'agents.codexBlurb', detectKey: 'agents.codexDetect', installUrl: 'https://developers.openai.com/codex/cli' },
-  { id: 'copilot', name: 'GitHub Copilot CLI', maker: 'GitHub', blurbKey: 'agents.copilotBlurb', detectKey: 'agents.copilotDetect', installUrl: 'https://github.com/features/copilot/cli' },
+  { id: 'claude', name: 'Claude Code', maker: 'Anthropic', blurbKey: 'agents.claudeBlurb', detectKey: 'agents.claudeDetect', installUrl: 'https://code.claude.com/docs/en/quickstart' },
+  { id: 'codex', name: 'Codex', maker: 'OpenAI', blurbKey: 'agents.codexBlurb', detectKey: 'agents.codexDetect', installUrl: 'https://github.com/openai/codex#readme' },
+  { id: 'copilot', name: 'GitHub Copilot CLI', maker: 'GitHub', blurbKey: 'agents.copilotBlurb', detectKey: 'agents.copilotDetect', installUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli' },
   { id: 'pi', name: 'Pi', maker: 'Earendil', blurbKey: 'agents.piBlurb', detectKey: 'agents.piDetect', installUrl: 'https://github.com/earendil-works/pi#readme' },
 ] as const;
 

@@ -45,6 +45,16 @@
         }
       }
     },
+    "The Claude app is on this Mac, but Claude Code isn’t set up in it yet. Open Claude, sign in, and open Claude Code (the Code tab) once, or install Claude Code for Terminal, then click Check Again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 上已安装 Claude 应用，但其中的 Claude Code 还没有设置好。请打开 Claude 并登录，打开一次 Claude Code（“Code”标签页），或安装终端版 Claude Code，然后点按“重新检查”。"
+          }
+        }
+      }
+    },
     "This Mac was removed from your Kraki account. To run agents here again, sign out (Settings › Account) and sign in." : {
       "localizations" : {
         "zh-Hans" : {

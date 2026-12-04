@@ -74,6 +74,19 @@ export function appBundledCliCandidates(name: string, deps: AppCliDeps = default
   return [];
 }
 
+/**
+ * The agent's desktop app, when it is installed but its CLI isn't usable yet
+ * (macOS). The Claude app downloads Claude Code only once someone signs in
+ * and opens Claude Code in it; until then Kraki finds nothing to run, and
+ * people who took the "no terminal" route Claude offers were told "not
+ * installed" (pre-launch QA 2026-12-03, p7 F4).
+ */
+export function findDesktopApp(name: string, deps: Pick<AppCliDeps, 'os' | 'home'> & { exists?: (path: string) => boolean } = defaultDeps()): string | undefined {
+  if (deps.os !== 'darwin' || name !== 'claude') return undefined;
+  const exists = deps.exists ?? ((path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } });
+  return ['/Applications', join(deps.home, 'Applications')].map((dir) => join(dir, 'Claude.app')).find(exists);
+}
+
 /** The first executable CLI shipped inside a desktop app, if any. */
 export function findAppBundledCli(name: string, deps: AppCliDeps = defaultDeps()): string | undefined {
   return appBundledCliCandidates(name, deps).find((p) => deps.isExecutable(p));
