@@ -337,7 +337,7 @@ everything here with `sudo`.
 4. **Install a release.** Each version goes into its own directory:
 
    ```bash
-   sudo npm --prefix /opt/kraki-head/releases/0.22.2 install --omit=dev @kraki/head@0.22.2
+   sudo npm --prefix /opt/kraki-head/releases/0.22.3 install --omit=dev @kraki/head@0.22.3
    ```
 
 5. **The unit, and a drop-in that chooses the release.** The drop-in's `ExecStart` runs one release with an
@@ -371,7 +371,7 @@ everything here with `sudo`.
    # /etc/systemd/system/kraki-relay.service.d/zzz-head-release.conf
    [Service]
    ExecStart=
-   ExecStart="/usr/bin/node" "/opt/kraki-head/releases/0.22.2/node_modules/@kraki/head/dist/cli.js" "--port" "4000" "--db" "/var/lib/kraki/kraki-relay.db"
+   ExecStart="/usr/bin/node" "/opt/kraki-head/releases/0.22.3/node_modules/@kraki/head/dist/cli.js" "--port" "4000" "--db" "/var/lib/kraki/kraki-relay.db"
    ```
 
    - `User=` / `Group=`: the relay doesn't run as root.
