@@ -131,7 +131,7 @@
     "noneReady": "尚无 Agent 就绪。",
     "looking": "正在查找这台电脑上的编程 Agent…",
     "noneFound": "尚未在这台电脑上找到编程 Agent。",
-    "installHelp": "Kraki 本身不带 AI：它运行你安装的编程 Agent，比如 Claude Code、Codex、GitHub Copilot CLI 或 Pi。每个 Agent 都有自己的账户，大多需要付费订阅。请安装并登录其中一个，然后点按“重新检查”。",
+    "installHelp": "Kraki 本身不带 AI：它运行你安装的编程 Agent，比如 Claude Code、Codex、GitHub Copilot CLI 或 Pi。每个 Agent 都有自己的账户，大多需要付费订阅。请安装并登录其中一个，然后点击“重新检查”。",
     "choose": "选择要安装的 Agent…",
     "supported": "支持的 Agent",
     "checkAgain": "重新检查",
