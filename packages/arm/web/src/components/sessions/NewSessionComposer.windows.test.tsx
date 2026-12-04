@@ -66,3 +66,14 @@ describe('NewSessionComposer in Kraki for Windows, This PC taken offline', () =>
     expect(screen.queryByTestId('new-session-this-pc-offline')).toBeNull();
   });
 });
+
+describe('NewSessionComposer in Kraki for Windows, This PC\'s agent has no model (review of #722)', () => {
+  it('speaks about this PC and asks for no terminal command', async () => {
+    useStore.getState().setDevices([{ id: 'pc', name: 'Desk PC', role: 'tentacle', online: true }]);
+    useStore.getState().setDeviceAgents('pc', [{ type: 'code', id: 'pi', models: [] }]);
+    await renderComposer();
+    const hint = screen.getByTestId('new-session-no-models');
+    expect(hint).toHaveTextContent("Pi on this PC has no model it can use. Sign in to Pi (or update it), then check this PC's coding agents again.");
+    expect(hint.textContent).not.toContain('kraki agents');
+  });
+});
