@@ -29,6 +29,31 @@ async function run(installed: string[], adapters: Partial<Record<AgentId, Return
   return { events, results, deps };
 }
 
+describe('Claude desktop app without Claude Code set up (QA p7 F4)', () => {
+  it('says the app is there and what to do, instead of only "install"', async () => {
+    const deps: AgentsCheckDeps = {
+      checkCli: () => ({ found: false }),
+      findDesktopApp: (bin) => (bin === 'claude' ? '/Applications/Claude.app' : undefined),
+      createAdapter: vi.fn(async () => null),
+      timeoutMs: 1000,
+    };
+    const results = await runAgentsCheckWith(() => {}, deps);
+    const claude = results.find((r) => r.id === 'claude')!;
+    expect(claude).toMatchObject({ status: 'not_installed', desktopApp: 'Claude' });
+    expect(claude.hint).toMatch(/Claude app is installed.*open Claude Code once/);
+    expect(results.find((r) => r.id === 'codex')).toMatchObject({ status: 'not_installed', hint: 'Install Codex, then check again.' });
+    expect(results.find((r) => r.id === 'codex')?.desktopApp).toBeUndefined();
+  });
+
+  it('install guides lead to the beginner pages', async () => {
+    const { results } = await run([], {});
+    const url = Object.fromEntries(results.map((r) => [r.id, r.installUrl]));
+    expect(url.claude).toBe('https://code.claude.com/docs/en/quickstart');
+    expect(url.copilot).toBe('https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli');
+    expect(url.codex).toBe('https://github.com/openai/codex#readme');
+  });
+});
+
 describe('kraki agents --json', () => {
   it('reports each of the four agents: ready, needs sign-in, not installed', async () => {
     const codex = fakeAdapter({ models: ['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-5.5'] });

@@ -30,6 +30,15 @@ final class LocalAgentsCheck {
         var installURL: URL?
         /// Set when the installed version is older than Kraki has been tested with.
         var minVersion: String?
+        /// Not installed, but the agent's desktop app is ("Claude": Claude.app
+        /// without Claude Code set up in it yet).
+        var desktopApp: String?
+
+        /// What to do next when only the desktop app is there.
+        var desktopAppHint: String? {
+            guard status == .notInstalled, desktopApp == "Claude" else { return nil }
+            return String(localized: "The Claude app is on this Mac, but Claude Code isn’t set up in it yet. Open Claude, sign in, and open Claude Code once (or install Claude Code for Terminal), then click Check Again.")
+        }
     }
 
     /// The four agents Kraki supports, in display order, before any result.
@@ -56,15 +65,15 @@ final class LocalAgentsCheck {
         CatalogEntry(id: "claude", name: "Claude Code", maker: "Anthropic",
                      blurb: String(localized: "Anthropic's coding agent."),
                      detect: String(localized: "Found as `claude` in Terminal, or inside the Claude desktop app."),
-                     installURL: URL(string: "https://code.claude.com/docs/en/setup")!),
+                     installURL: URL(string: "https://code.claude.com/docs/en/quickstart")!),
         CatalogEntry(id: "codex", name: "Codex", maker: "OpenAI",
                      blurb: String(localized: "OpenAI's coding agent."),
                      detect: String(localized: "Found as `codex` in Terminal, or inside the ChatGPT desktop app."),
-                     installURL: URL(string: "https://developers.openai.com/codex/cli")!),
+                     installURL: URL(string: "https://github.com/openai/codex#readme")!),
         CatalogEntry(id: "copilot", name: "GitHub Copilot CLI", maker: "GitHub",
                      blurb: String(localized: "GitHub Copilot in the terminal. Needs a Copilot plan."),
                      detect: String(localized: "Found as `copilot` in Terminal."),
-                     installURL: URL(string: "https://github.com/features/copilot/cli")!),
+                     installURL: URL(string: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli")!),
         CatalogEntry(id: "pi", name: "Pi", maker: "Earendil",
                      blurb: String(localized: "An open coding agent that works with many model providers and your own API keys."),
                      detect: String(localized: "Found as `pi` in Terminal."),
@@ -140,7 +149,8 @@ final class LocalAgentsCheck {
             sampleModels: json["sampleModels"] as? [String] ?? [],
             hint: json["hint"] as? String,
             installURL: (json["installUrl"] as? String).flatMap(URL.init(string:)),
-            minVersion: json["minVersion"] as? String
+            minVersion: json["minVersion"] as? String,
+            desktopApp: json["desktopApp"] as? String
         )
         var next = agents
         if let i = next.firstIndex(where: { $0.id == id }) {

@@ -105,9 +105,9 @@ let mockExistingConfig: unknown = null;
 const mockRefreshPath = vi.fn();
 vi.mock("../checks.js", () => ({
   SETUP_AGENTS: [
-    { id: 'claude', name: 'Claude Code', bin: 'claude', installUrl: 'https://code.claude.com/docs/en/setup' },
-    { id: 'codex', name: 'Codex', bin: 'codex', installUrl: 'https://developers.openai.com/codex/cli' },
-    { id: 'copilot', name: 'GitHub Copilot CLI', bin: 'copilot', installUrl: 'https://github.com/features/copilot/cli' },
+    { id: 'claude', name: 'Claude Code', bin: 'claude', installUrl: 'https://code.claude.com/docs/en/quickstart' },
+    { id: 'codex', name: 'Codex', bin: 'codex', installUrl: 'https://github.com/openai/codex#readme' },
+    { id: 'copilot', name: 'GitHub Copilot CLI', bin: 'copilot', installUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli' },
     { id: 'pi', name: 'Pi', bin: 'pi', installUrl: 'https://github.com/earendil-works/pi#readme' },
   ],
   probeFda: vi.fn().mockResolvedValue('granted'),

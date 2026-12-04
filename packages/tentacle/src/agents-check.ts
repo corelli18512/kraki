@@ -21,6 +21,7 @@ import { SETUP_AGENTS, checkAgentCli, isOlderVersion } from './checks.js';
 import { piHasShellOnWindows, GIT_FOR_WINDOWS_URL } from './windows-shell.js';
 import type { AgentAdapter } from './adapters/base.js';
 import { killProcessTree } from './process-tree.js';
+import { findDesktopApp } from './agent-paths.js';
 
 export type AgentCheckStatus = 'ready' | 'needs_login' | 'not_installed' | 'error';
 
@@ -39,6 +40,9 @@ export interface AgentCheckResult {
   /** Set when the installed version is older than Kraki has been tested with.
    *  Informational only: the agent still runs. */
   minVersion?: string;
+  /** not_installed, but the agent's desktop app is (Claude.app without
+   *  Claude Code set up in it yet): `hint` says what to do. */
+  desktopApp?: string;
 }
 
 export type AgentsCheckEvent =
@@ -77,6 +81,8 @@ const UPDATE_HINTS: Record<string, string> = {
 
 export interface AgentsCheckDeps {
   checkCli: (bin: string) => { found: boolean; version?: string; error?: string };
+  /** The agent's desktop app when its CLI isn't usable (agent-paths.ts). */
+  findDesktopApp?: (bin: string) => string | undefined;
   createAdapter: (id: AgentId) => Promise<AgentAdapter | null>;
   timeoutMs: number;
   platform?: NodeJS.Platform;
@@ -103,6 +109,13 @@ export async function checkAgent(
   const base = { id: agent.id as AgentId, name: agent.name, installUrl: agent.installUrl, models: 0, sampleModels: [] as string[] };
   const cli = deps.checkCli(agent.bin);
   if (!cli.found) {
+    const app = deps.findDesktopApp?.(agent.bin);
+    if (app && agent.id === 'claude') {
+      return {
+        ...base, status: 'not_installed', desktopApp: 'Claude',
+        hint: 'The Claude app is installed, but Claude Code isn\'t set up in it yet. Open Claude, sign in, and open Claude Code once (or install Claude Code for Terminal), then check again.',
+      };
+    }
     return { ...base, status: 'not_installed', hint: `Install ${agent.name}, then check again.` };
   }
   if (cli.error) {
@@ -190,7 +203,7 @@ export async function runAgentsCheckJson(args: string[] = []): Promise<number> {
     const { createAgentAdapter } = await import('./adapters/multi.js');
     await runAgentsCheckWith(
       (event) => process.stdout.write(JSON.stringify(event) + '\n'),
-      { checkCli: checkAgentCli, createAdapter: (id) => createAgentAdapter(id), timeoutMs: 45_000 },
+      { checkCli: checkAgentCli, findDesktopApp: (bin) => findDesktopApp(bin), createAdapter: (id) => createAgentAdapter(id), timeoutMs: 45_000 },
       // `--only codex,pi`: check a subset (diagnostics).
       args.includes('--only') ? (args[args.indexOf('--only') + 1] ?? '').split(',') : undefined,
     );
