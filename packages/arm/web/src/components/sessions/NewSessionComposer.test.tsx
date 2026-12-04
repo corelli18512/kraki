@@ -68,6 +68,18 @@ describe('NewSessionComposer', () => {
     expect(screen.getByText('Office PC 上没有编程 Agent')).toBeInTheDocument();
   });
 
+  it('says why Send is off when the computer\'s agent lists no model (QA p6 / B11)', async () => {
+    useStore.getState().setDevices([{ id: 'computer', name: 'Office PC', role: 'tentacle', online: true }]);
+    useStore.getState().setDeviceAgents('computer', [{ type: 'code', id: 'pi', models: [] }]);
+    render(<NewSessionComposer />);
+    expect(screen.getByTestId('new-session-no-models')).toHaveTextContent('Pi on Office PC has no model it can use. On that computer, sign in to Pi (or update it), then run `kraki agents` to check.');
+    await act(async () => { await i18next.changeLanguage('zh-Hans'); });
+    expect(screen.getByTestId('new-session-no-models')).toHaveTextContent('Office PC 上的 Pi 没有可用的模型。');
+    // With a model the hint goes away.
+    act(() => { useStore.getState().setDeviceAgents('computer', [{ type: 'code', id: 'pi', models: ['m'], modelDetails: [{ id: 'm', name: 'M' }] }]); });
+    expect(screen.queryByTestId('new-session-no-models')).toBeNull();
+  });
+
   it('updates its default placeholder and empty state when the language changes', async () => {
     useStore.getState().setDevices([]); // auth_ok: presence is known
     render(<NewSessionComposer />);

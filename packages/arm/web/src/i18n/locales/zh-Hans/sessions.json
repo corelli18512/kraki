@@ -129,6 +129,8 @@
     "connectingUnknown": "正在连接电脑…",
     "thisComputerOffline": "这台电脑已离线。请在上方选择其他电脑。",
     "noAgentThisComputer": "这台电脑上没有编程 Agent",
-    "noAgentThisPc": "这台电脑上没有编程 Agent"
+    "noAgentThisPc": "这台电脑上没有编程 Agent",
+    "noModels": "{{deviceName}} 上的 {{agent}} 没有可用的模型。请在那台电脑上登录 {{agent}}（或更新它），然后运行 `kraki agents` 检查。",
+    "noModelsThisComputer": "这台电脑上的 {{agent}} 没有可用的模型。请登录 {{agent}}（或更新它），然后运行 `kraki agents` 检查。"
   }
 }

@@ -12,8 +12,25 @@
         try { t = localStorage.getItem('kraki-theme'); } catch (e) { /* storage blocked */ }
         var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         if (dark) document.documentElement.classList.add('dark');
+        // Boot screen language (below), set before the app's stylesheet,
+        // which blocks later scripts while it downloads.
+        if (/^zh/i.test(navigator.language || '')) document.documentElement.classList.add('kraki-boot-zh');
       })();
     </script>
+    <style>
+      /* Boot screen (in #root until the app replaces it): the app's JavaScript
+         takes 26-60 s on slow links (pre-launch QA 2026-12-03, B13), and a
+         blank page there looked broken. Inline: the app's CSS isn't loaded. */
+      #kraki-boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #ffffff; color: #64748b; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; text-align: center; padding: 24px; }
+      .dark #kraki-boot { background: #020617; color: #94a3b8; }
+      #kraki-boot .spin { width: 22px; height: 22px; border: 2.5px solid rgba(100, 116, 139, 0.25); border-top-color: #2384d4; border-radius: 50%; animation: kraki-boot-spin 0.9s linear infinite; }
+      #kraki-boot .slow { max-width: 320px; font-size: 13px; opacity: 0; animation: kraki-boot-show 0.4s 6s forwards; }
+      #kraki-boot .zh, .kraki-boot-zh #kraki-boot .en { display: none; }
+      .kraki-boot-zh #kraki-boot .zh { display: inline; }
+      @keyframes kraki-boot-spin { to { transform: rotate(360deg); } }
+      @keyframes kraki-boot-show { to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { #kraki-boot .spin { animation-duration: 3s; } }
+    </style>
     <title>Kraki — Agent Control</title>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -26,7 +43,7 @@
     <meta property="og:type" content="website" />
   </head>
   <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
-    <div id="root"></div>
+    <div id="root"><div id="kraki-boot" role="status" aria-live="polite"><div class="spin" aria-hidden="true"></div><div><span class="en">Loading Kraki…</span><span class="zh" lang="zh-CN">正在加载 Kraki…</span></div><div class="slow"><span class="en">Still loading. On a slow connection this can take a minute.</span><span class="zh" lang="zh-CN">仍在加载。网络较慢时可能需要一分钟。</span></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -508,12 +508,13 @@ export function NewSessionComposer({ placeholder, minRows = 3, onCreated }: {
         availability={availability}
         deviceName={device?.name}
         isThisPC={!!localId && deviceId === localId}
+        agentWithoutModels={availability === 'ready' && activeAgent && models.length === 0 ? agentLabel(activeAgent.id) : undefined}
       />
     </div>
   );
 }
 
-function StatusLine({ presenceKnown, thisPCStarting, thisPCOfflineByUser, starting, anyOnline, availability, deviceName, isThisPC }: {
+function StatusLine({ presenceKnown, thisPCStarting, thisPCOfflineByUser, starting, anyOnline, availability, deviceName, isThisPC, agentWithoutModels }: {
   presenceKnown: boolean;
   /** This PC's name while its service comes online and it is chosen or the
    *  only hope: "This PC is starting…", not "No computer is online". */
@@ -521,6 +522,9 @@ function StatusLine({ presenceKnown, thisPCStarting, thisPCOfflineByUser, starti
   /** The user took this PC offline, and it is chosen or the only hope. */
   thisPCOfflineByUser: boolean;
   starting: boolean; anyOnline: boolean; availability: AgentAvailability; deviceName?: string; isThisPC: boolean;
+  /** The chosen agent lists no model (not signed in, or too old to read its
+   *  models): Send stays off, so say why (QA p6 / B11). */
+  agentWithoutModels?: string;
 }) {
   const { t } = useTranslation('sessions');
   if (starting) {
@@ -536,7 +540,16 @@ function StatusLine({ presenceKnown, thisPCStarting, thisPCOfflineByUser, starti
   if (!anyOnline) {
     return <div className="ns-hint"><MoonStar className="ns-hint-icon" />{t('composer.noComputers')}</div>;
   }
-  if (availability === 'ready') return null;
+  if (availability === 'ready') {
+    if (agentWithoutModels === undefined) return null;
+    return (
+      <div className="ns-hint" role="status" data-testid="new-session-no-models">
+        {deviceName === undefined
+          ? t('composer.noModelsThisComputer', { agent: agentWithoutModels })
+          : t('composer.noModels', { agent: agentWithoutModels, deviceName })}
+      </div>
+    );
+  }
   if (availability === 'connecting') {
     return <div className="ns-hint"><span className="ns-spinner" />{deviceName === undefined ? t('composer.connectingUnknown') : t('composer.connecting', { deviceName })}</div>;
   }
