@@ -80,3 +80,36 @@ describe('K-090: the Google Fonts stylesheet never blocks the first paint', () =
     expect(link.media).toBe('all');
   });
 });
+
+describe('B13: a loading screen instead of a blank page while the app downloads', () => {
+  const html = readFileSync('index.html', 'utf8');
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+
+  it('is in #root, so the app (createRoot) or any first screen replaces it', () => {
+    const boot = doc.querySelector('#root > #kraki-boot');
+    expect(boot?.getAttribute('role')).toBe('status');
+    expect(boot?.querySelector('.en')?.textContent).toBe('Loading Kraki…');
+    expect(boot?.querySelector('.zh')?.textContent).toBe('正在加载 Kraki…');
+    expect(doc.querySelector('#root')?.children).toHaveLength(1);
+  });
+
+  it('is styled inline and picks its language in the head, ahead of the app stylesheet that blocks later scripts', () => {
+    expect(doc.head.querySelector('style')?.textContent).toContain('#kraki-boot');
+    const headScript = doc.head.querySelector('script:not([src])')?.textContent ?? '';
+    expect(headScript).toContain('kraki-boot-zh');
+    // No script after the boot markup: Vite puts the app's <link rel=stylesheet>
+    // in the head, and it would hold such a script back for the whole download.
+    expect(doc.body.querySelectorAll('script:not([type="module"])')).toHaveLength(0);
+  });
+
+  it('the boot screen is gone once the app mounts', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = doc.querySelector('#root')!.innerHTML;
+    const { createRoot } = await import('react-dom/client');
+    const { createElement } = await import('react');
+    const { act } = await import('react');
+    await act(async () => { createRoot(root).render(createElement('p', null, 'app')); });
+    expect(root.querySelector('#kraki-boot')).toBeNull();
+    expect(root.textContent).toBe('app');
+  });
+});
