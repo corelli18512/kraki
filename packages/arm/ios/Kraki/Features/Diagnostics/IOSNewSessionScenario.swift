@@ -403,9 +403,21 @@ struct IOSNewSessionScenarioView: View {
         appState.commandSender?.createSession(
             targetDeviceId: IOSNewSessionScenario.deviceID, agentId: "pi", model: "scenario-model")
         await pause(800)
-        IOSNewSessionScenario.log("leave-placeholder stackBefore=\(navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1)")
+        // A person can only press Back once the push has finished. UIKit
+        // ignores a pop during a transition, and on a slow CI simulator the
+        // push can still be animating here (CI 2026-12-04: navStack=BAD(2)).
+        var waitedForPush = 0
+        while navigationController(in: window?.rootViewController)?.transitionCoordinator != nil, waitedForPush < 50 {
+            await pause(100)
+            waitedForPush += 1
+        }
+        IOSNewSessionScenario.log("leave-placeholder stackBefore=\(navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1) waitedForPush=\(waitedForPush * 100)ms")
         navigationController(in: window?.rootViewController)?.popViewController(animated: true)
-        await pause(2_500)
+        for step in 0..<10 {
+            await pause(250)
+            let nav = navigationController(in: window?.rootViewController)
+            IOSNewSessionScenario.log("left+\(step) navStack=\(nav?.viewControllers.count ?? -1) active=\(appState.sessionStore.activeSessionId ?? "nil") pending=\(appState.sessionStore.pendingSessions.count)")
+        }
         let stack = navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1
         IOSNewSessionScenario.log("CHECK left-placeholder navStack=\(stack == 1 ? "ok" : "BAD(\(stack))") sessions=\(appState.sessionStore.sessions.keys.filter { $0.hasPrefix("scenario-") }.count)")
         // Programmatic navigation: notification-style jump (resets the path)
