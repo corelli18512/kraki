@@ -48,7 +48,7 @@ enum SessionNavigationRoute {
 
     /// Pages that were on the stack and no longer are (the user went back
     /// past them).
-    static func leftPlaceholders(from old: [SessionNavID], to new: [SessionNavID]) -> [String] {
+    static func pagesLeft(from old: [SessionNavID], to new: [SessionNavID]) -> [String] {
         let kept = Set(new.map(\.id))
         return old.map(\.id).filter { !kept.contains($0) }
     }

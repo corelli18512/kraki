@@ -93,6 +93,7 @@ extension SessionStore {
     /// has since been added under the same id.
     func removePendingSession(_ id: String) {
         pendingSessions.remove(id)
+        leftPendingSessions.remove(id)
         pendingSessionErrors.removeValue(forKey: id)
         pendingSessionTitles.removeValue(forKey: id)
     }
@@ -106,6 +107,12 @@ extension SessionStore {
 
     func isPending(_ id: String) -> Bool {
         pendingSessions.contains(id)
+    }
+
+    /// Still pending and still on screen as the page the user is on (not
+    /// gone back from): creation may take the user into the new Session.
+    func isShowingPending(_ id: String) -> Bool {
+        pendingSessions.contains(id) && !leftPendingSessions.contains(id)
     }
 
     /// Update session state from a string value.

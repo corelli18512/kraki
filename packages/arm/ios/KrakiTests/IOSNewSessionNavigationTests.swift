@@ -296,14 +296,28 @@ final class SessionNavigationRouteTests: XCTestCase {
         XCTAssertFalse(route.inPlace)
     }
 
+    /// Back on "Starting session…": the page keeps rendering as pending
+    /// while it animates away, but creation no longer takes the user in.
+    func testAPlaceholderGoneBackFromStaysPendingButIsNotShowing() {
+        let store = SessionStore()
+        store.pendingSessions.insert("pending-1")
+        XCTAssertTrue(store.isShowingPending("pending-1"))
+        store.leftPendingSessions.insert("pending-1")
+        XCTAssertTrue(store.isPending("pending-1"))
+        XCTAssertFalse(store.isShowingPending("pending-1"))
+        store.removePendingSession("pending-1")
+        XCTAssertFalse(store.isPending("pending-1"))
+        XCTAssertTrue(store.leftPendingSessions.isEmpty)
+    }
+
     func testPagesLeftByGoingBackAreTheOnesNoLongerOnTheStack() {
         let stack = [SessionNavID(id: "src"), SessionNavID(id: "pending-1")]
-        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(from: stack, to: [SessionNavID(id: "src")]), ["pending-1"])
-        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(from: stack, to: []), ["src", "pending-1"])
-        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(from: [], to: stack), [])
+        XCTAssertEqual(SessionNavigationRoute.pagesLeft(from: stack, to: [SessionNavID(id: "src")]), ["pending-1"])
+        XCTAssertEqual(SessionNavigationRoute.pagesLeft(from: stack, to: []), ["src", "pending-1"])
+        XCTAssertEqual(SessionNavigationRoute.pagesLeft(from: [], to: stack), [])
         // The in-place swap to the created Session leaves the placeholder too;
         // its pending mark is already gone by then (CommandSender).
-        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(
+        XCTAssertEqual(SessionNavigationRoute.pagesLeft(
             from: stack, to: [SessionNavID(id: "src"), SessionNavID(id: "created")]), ["pending-1"])
     }
 

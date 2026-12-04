@@ -79,11 +79,13 @@ struct MainTabView: View {
             // Back on "Starting session…": the page is gone from the path at
             // once, but its own onDisappear (which drops the pending mark)
             // only runs when the animation has finished. A Session created in
-            // between must not pull the user back in (CommandSender checks
-            // the mark), so drop it now.
-            for id in SessionNavigationRoute.leftPlaceholders(from: old, to: new)
+            // between must not pull the user back in: note now that the user
+            // left (CommandSender checks it). The mark itself stays until
+            // onDisappear, so the page keeps showing "Starting session…"
+            // while it slides away.
+            for id in SessionNavigationRoute.pagesLeft(from: old, to: new)
             where appState.sessionStore.isPending(id) {
-                appState.sessionStore.removePendingSession(id)
+                appState.sessionStore.leftPendingSessions.insert(id)
             }
         }
         .onChange(of: appState.sessionStore.sessionRemovalSignal) { _, _ in

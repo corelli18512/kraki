@@ -356,7 +356,10 @@ struct IOSNewSessionScenarioView: View {
         navigationController(in: window?.rootViewController)?.popViewController(animated: true)
         await pause(80)
         let midPop = navigationController(in: window?.rootViewController)?.transitionCoordinator != nil
-        IOSNewSessionScenario.log("release-create midPop=\(midPop) pending=\(appState.sessionStore.pendingSessions.count)")
+        // The page sliding away still renders "Starting session…" (it shows
+        // "Session not found" once its pending mark is gone).
+        let stillRendersPending = !appState.sessionStore.pendingSessions.isEmpty
+        IOSNewSessionScenario.log("release-create midPop=\(midPop) pending=\(appState.sessionStore.pendingSessions.count) left=\(appState.sessionStore.leftPendingSessions.count)")
         IOSNewSessionScenario.scriptedTentacle?.holdsCreate = false
         IOSNewSessionScenario.scriptedTentacle?.releaseCreate()
         for step in 0..<10 {
@@ -367,7 +370,7 @@ struct IOSNewSessionScenarioView: View {
         let stack = navigationController(in: window?.rootViewController)?.viewControllers.count ?? -1
         let createdAfter = appState.sessionStore.sessions.keys.filter { $0.hasPrefix("scenario-") }.count
         let leftActive = appState.sessionStore.activeSessionId
-        IOSNewSessionScenario.log("CHECK left-placeholder navStack=\(stack == 1 ? "ok" : "BAD(\(stack))") active=\(leftActive.map { "BAD(\($0))" } ?? "ok") created=\(createdAfter == createdBefore + 1 ? "ok" : "BAD(\(createdBefore)→\(createdAfter))")")
+        IOSNewSessionScenario.log("CHECK left-placeholder midPopPage=\(!midPop || stillRendersPending ? "ok" : "BAD(not found)") navStack=\(stack == 1 ? "ok" : "BAD(\(stack))") active=\(leftActive.map { "BAD(\($0))" } ?? "ok") created=\(createdAfter == createdBefore + 1 ? "ok" : "BAD(\(createdBefore)→\(createdAfter))")")
     }
 
     private func run() async {
