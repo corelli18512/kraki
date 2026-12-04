@@ -501,7 +501,7 @@ struct BuiltInSetupView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Color.krakiPrimary)
                         Button("Try Again") { Task { await tentacleCLI.startDaemon() } }
-                    } else {
+                    } else if TentacleCLIManager.retryHelps(message) {
                         Button("Try Again") { Task { await tentacleCLI.startDaemon() } }
                             .buttonStyle(.borderedProminent)
                             .tint(Color.krakiPrimary)

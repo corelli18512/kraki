@@ -11,6 +11,7 @@ import { readStatusFile } from '../status-file.js';
 import { MAC_APP_OWNER, loadManagedBy, ownerName } from '../managed.js';
 import { gracefulExit } from './exit.js';
 import type { FdaStatus } from '../checks.js';
+import { signedOutReasonIfAny } from '../account-deleted.js';
 
 export function cmdStatus(jsonOutput = false): void {
   const status = getDaemonStatus();
@@ -19,6 +20,9 @@ export function cmdStatus(jsonOutput = false): void {
 
   if (jsonOutput) {
     const managed = loadManagedBy();
+    // No config because the daemon signed this computer out (removed from the
+    // account, or the account deleted): Kraki for Mac says so.
+    const signedOut = config ? null : signedOutReasonIfAny();
     const cliJob = getCliLaunchdJobState();
     // Machine-readable for desktop apps (mac toolbar, etc.). Schema is
     // additive — only add fields, never remove, to keep older clients
@@ -54,7 +58,7 @@ export function cmdStatus(jsonOutput = false): void {
             logVerbosity: getLogVerbosity(config),
             remoteUpdate: config.remoteUpdate !== false,
           }
-        : { exists: false },
+        : { exists: false, ...(signedOut ? { signedOutReason: signedOut } : {}) },
       // A PAC/SOCKS proxy Kraki ignores (it connects directly), else null.
       unsupportedProxy: unsupportedProxy(),
     };

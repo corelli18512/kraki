@@ -221,9 +221,14 @@ export function checkCopilotCli(): CliCheckResult {
  *  Pi < 0.86 lacks agent_settled/clear_queue, Claude Code 2.0.x rejects the
  *  SDK's --thinking flag, Codex 0.100 never answers app-server initialize. */
 export const SETUP_AGENTS: ReadonlyArray<{ id: 'claude' | 'codex' | 'copilot' | 'pi'; name: string; bin: string; installUrl: string; minVersion?: string }> = [
-  { id: 'claude', name: 'Claude Code', bin: 'claude', installUrl: 'https://code.claude.com/docs/en/setup', minVersion: '2.1.44' },
-  { id: 'codex', name: 'Codex', bin: 'codex', installUrl: 'https://developers.openai.com/codex/cli', minVersion: '0.151.0' },
-  { id: 'copilot', name: 'GitHub Copilot CLI', bin: 'copilot', installUrl: 'https://github.com/features/copilot/cli' },
+  // Install guides a newcomer can follow (pre-launch QA 2026-12-03, p7 F3):
+  // Claude's Quickstart (not "Advanced setup"), GitHub's Copilot *CLI* install
+  // page (github.com/features/copilot/cli redirects to the marketing page,
+  // whose button downloads the Copilot desktop app), and Codex's README
+  // (OpenAI's page answers 403 in mainland China, p2 F6).
+  { id: 'claude', name: 'Claude Code', bin: 'claude', installUrl: 'https://code.claude.com/docs/en/quickstart', minVersion: '2.1.44' },
+  { id: 'codex', name: 'Codex', bin: 'codex', installUrl: 'https://github.com/openai/codex#readme', minVersion: '0.151.0' },
+  { id: 'copilot', name: 'GitHub Copilot CLI', bin: 'copilot', installUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli' },
   { id: 'pi', name: 'Pi', bin: 'pi', installUrl: 'https://github.com/earendil-works/pi#readme', minVersion: '0.86.0' },
 ];
 

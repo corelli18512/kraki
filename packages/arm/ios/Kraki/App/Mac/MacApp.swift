@@ -519,6 +519,10 @@ struct MacApp: App {
         MacPresenceController.shared.tentacle = tentacle
         let coordinator = MacLaunchCoordinator()
         _launchCoordinator = State(initialValue: coordinator)
+        // No update alert on top of first-run setup (MacUpdateReminder).
+        MacUpdateReminder.shared.isInSetup = { [weak coordinator] in
+            coordinator?.phase == .signedOut || UserDefaults.standard.bool(forKey: MacConnectPhoneStep.pendingKey)
+        }
         // Hold-to-peek account usage (default F6). The Session open in Kraki —
         // or the last one selected while the window is closed — decides which
         // device is listed first.

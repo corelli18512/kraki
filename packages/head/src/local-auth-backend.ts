@@ -76,6 +76,14 @@ const CHALLENGE_NONCE_TTL_MS = 60_000;
  *  (or setup) QR code; creating another beyond this voids the oldest. */
 const MAX_PAIRING_TOKENS_PER_USER = 5;
 
+/** Devices › Remove on a computer. Not retryable: the computer signs out
+ *  (Tentacle) instead of signing in again with the credential it keeps. */
+export const DEVICE_REMOVED = {
+  ok: false as const,
+  code: 'device_removed',
+  message: 'This computer was removed from your Kraki account. Run `kraki` to sign in again (update Kraki first if it says this again).',
+};
+
 /** Auth answer for a device of a deleted account: clients sign out and stop
  *  reconnecting instead of re-creating the account. */
 const ACCOUNT_DELETED = {
@@ -141,13 +149,16 @@ export class LocalAuthBackend implements AuthBackend {
       return { ok: false, code: 'unknown_auth_method', message: 'Use startChallenge/verifyChallenge for challenge auth' };
     }
 
+    // A removal made while this sign-in waits for its provider (GitHub) must
+    // win over it; one made before is what a sign-in on purpose undoes.
+    const removedBefore = device.deviceId !== undefined && this.storage.isRemovedDevice(device.deviceId);
     const resolved = await this.resolveAuthUser(auth, clientIp, remoteClient);
     if (this.isAuthError(resolved)) {
       logger.warn('Auth rejected', { method: authLogField(auth.method), ip: authLogField(clientIp), reason: authLogField(resolved.message) });
       return resolved;
     }
 
-    return this.completeAuth(resolved, device, auth.method, headRegion, clientIp);
+    return this.completeAuth(resolved, device, auth.method, headRegion, clientIp, removedBefore);
   }
 
   async startChallenge(
@@ -157,6 +168,7 @@ export class LocalAuthBackend implements AuthBackend {
   ): Promise<ChallengeOutcome> {
     if (this.storage.isDeletedDevice(deviceId)) return ACCOUNT_DELETED;
     const device = this.storage.getDevice(deviceId);
+    if (!device && this.storage.isRemovedDevice(deviceId)) return DEVICE_REMOVED;
     if (!device || !device.publicKey) {
       return { ok: false, code: 'unknown_device', message: 'Unknown device' };
     }
@@ -178,6 +190,7 @@ export class LocalAuthBackend implements AuthBackend {
     const logger = getLogger();
     if (this.storage.isDeletedDevice(deviceId)) return ACCOUNT_DELETED;
     const device = this.storage.getDevice(deviceId);
+    if (!device && this.storage.isRemovedDevice(deviceId)) return DEVICE_REMOVED;
     if (!device || !device.publicKey) {
       return { ok: false, code: 'device_not_found', message: 'Device not found' };
     }
@@ -308,6 +321,7 @@ export class LocalAuthBackend implements AuthBackend {
       if (renew === true) renewAsked = true;
       if (this.storage.isDeletedDevice(id)) { statuses[id] = 'account_deleted'; continue; }
       const device = this.storage.getDevice(id);
+      if (!device && this.storage.isRemovedDevice(id)) { statuses[id] = 'device_removed'; continue; }
       if (!device || !device.publicKey) { statuses[id] = 'unknown_device'; continue; }
       // Same id, another account: for the edge's copy this device is gone.
       if (userId !== undefined && userId !== device.userId) { statuses[id] = 'unknown_device'; continue; }
@@ -338,6 +352,7 @@ export class LocalAuthBackend implements AuthBackend {
     if (!device || device.userId !== userId) return false;
     this.storage.deleteDevice(deviceId);
     this.storage.deletePushTokensForDevice(deviceId);
+    if (device.role === 'tentacle') this.storage.markDeviceRemoved(deviceId, userId);
     return true;
   }
 
@@ -592,7 +607,20 @@ export class LocalAuthBackend implements AuthBackend {
     }
 
     const authUser: AuthUser = { id: user.userId, login: user.username, provider: user.provider, email: user.email };
-    return this.completeAuth(authUser, device, 'pairing', headRegion, clientIp);
+    // A pairing code from an app is a sign-in on purpose.
+    return this.completeAuth(authUser, device, 'pairing', headRegion, clientIp, true);
+  }
+
+  /** The account was deleted, or (for a sign-in that started before it) the
+   *  computer was removed, while a sign-in was awaiting something. */
+  private refusedDuringSignIn(deviceId: string | undefined, removedBefore: boolean): AuthOutcome | null {
+    if (deviceId === undefined) return null;
+    if (this.storage.isDeletedDevice(deviceId)) return ACCOUNT_DELETED;
+    if (!removedBefore && this.storage.isRemovedDevice(deviceId)) {
+      getLogger().info('Sign-in refused: the device was removed while it signed in', { deviceId });
+      return DEVICE_REMOVED;
+    }
+    return null;
   }
 
   private async completeAuth(
@@ -601,8 +629,15 @@ export class LocalAuthBackend implements AuthBackend {
     authMethod: AuthMethod['method'],
     headRegion?: string,
     clientIp?: string,
+    /** The device was already removed when this sign-in started. */
+    removedBefore = false,
   ): Promise<AuthOutcome> {
     const logger = getLogger();
+
+    // Decided while this sign-in waited for its provider (GitHub), before
+    // anything is written.
+    const refusedEarly = this.refusedDuringSignIn(device.deviceId, removedBefore);
+    if (refusedEarly) return refusedEarly;
 
     // A first sign-in straight at this head (the web app, iPhone and Mac
     // apps connect to the main relay) gets its region the way resolveLogin
@@ -612,6 +647,10 @@ export class LocalAuthBackend implements AuthBackend {
       && !authUser.region && !this.storage.getUser(authUser.id)?.region
       ? await this.ipSignupRegion(clientIp)
       : undefined;
+
+    // ...and while it looked up the sign-up region.
+    const refused = this.refusedDuringSignIn(device.deviceId, removedBefore);
+    if (refused) return refused;
 
     // Upsert user — assign region on first auth if not yet set (read after
     // the lookup: a concurrent sign-in may have assigned it meanwhile)
@@ -636,6 +675,9 @@ export class LocalAuthBackend implements AuthBackend {
       logger.warn('Device registration failed', { error: (err as Error).message });
       return { ok: false, code: 'device_registration_failed', message: (err as Error).message };
     }
+    // Signed in again with the account's credential (a removed computer's
+    // daemon never does this by itself: it is told `device_removed` first).
+    this.storage.clearRemovedDevice(deviceId);
 
     // Region check — include deviceId so client can use challenge auth after redirect
     const regionCheck = this.checkRegion(authUser.id, headRegion);

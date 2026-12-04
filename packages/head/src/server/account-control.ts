@@ -237,6 +237,12 @@ export async function handleRemoveDevice(server: HeadServer, ws: WebSocket, stat
   }
 
   server.storage.deleteDevice(targetDeviceId);
+  // This relay decides sign-ins itself: remember the removal, so the
+  // computer signs out instead of signing in again with its saved
+  // credential. (At an edge the account service remembers it.)
+  if (!(remote instanceof RemoteAuthBackend) && targetDevice.role === 'tentacle') {
+    server.storage.markDeviceRemoved(targetDeviceId, userId);
+  }
   if (remote instanceof RemoteAuthBackend) remote.forgetLocalTrust(targetDeviceId);
   server.deviceRenamedAt.delete(targetDeviceId);
   server.storage.deletePushTokensForDevice(targetDeviceId);

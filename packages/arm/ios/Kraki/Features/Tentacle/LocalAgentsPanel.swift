@@ -78,6 +78,13 @@ struct LocalAgentsPanel: View {
             Text("Kraki runs agents like Claude Code, Codex, GitHub Copilot CLI or Pi. Install one, sign in to it, then click Check Again.")
                 .font(.system(size: 11)).foregroundStyle(Color.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            // Installed the Claude app (the "no Terminal" route): say what's missing.
+            if let hint = check.agents.lazy.compactMap(\.desktopAppHint).first {
+                Text(hint)
+                    .font(.system(size: 11)).foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("mac.setup.agents.desktopApp")
+            }
             Button("Choose an agent to install…") { showingCatalog = true }
                 .controlSize(.small)
                 .padding(.top, 2)
@@ -232,7 +239,7 @@ struct SupportedAgentsSheet: View {
         guard let agent else { return String(localized: "Checking…") }
         switch agent.status {
         case .checking: return String(localized: "Checking…")
-        case .notInstalled: return String(localized: "Not installed on this Mac.")
+        case .notInstalled: return agent.desktopAppHint ?? String(localized: "Not installed on this Mac.")
         default:
             let version = agent.version.map { " \($0)" } ?? ""
             return String(localized: "Installed\(version) — \(LocalAgentsPanel.detailLine(agent) ?? "")")

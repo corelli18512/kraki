@@ -90,8 +90,14 @@ test('the app reads the feeds release.yml publishes', () => {
   const plist = readFileSync(new URL('../../packages/arm/ios/KrakiMac.Info.plist', import.meta.url), 'utf8');
   const workflow = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
   const stable = /stableFeedURL = "([^"]+)"/.exec(swift)[1];
+  const mirror = /stableMirrorFeedURL = "([^"]+)"/.exec(swift)[1];
   const dogfood = /dogfoodFeedURL = "([^"]+)"/.exec(swift)[1];
-  assert.equal(/<key>SUFeedURL<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)[1], stable);
+  // Stable is read from kraki.chat's byte-for-byte copy first (reachable from
+  // mainland China), so that is also the Info.plist default; the copy must be
+  // signed, which only the original can be.
+  assert.equal(/<key>SUFeedURL<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)[1], mirror);
+  assert.equal(mirror, 'https://kraki.chat/mac/appcast.xml');
+  assert.match(swift, /case \.stable: \[Self\.stableMirrorFeedURL, Self\.stableFeedURL\]/);
   assert.match(plist, /<key>SURequireSignedFeed<\/key>\s*<true\/>/);
   assert.equal(dogfood, `${download}/dogfood-mac/${DOGFOOD_FEED}`);
   // Stable stays the production appcast on mac-updates, written only for mac-v* releases.

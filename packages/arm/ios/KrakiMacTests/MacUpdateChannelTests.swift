@@ -34,15 +34,19 @@ final class MacUpdateChannelTests: XCTestCase {
         XCTAssertEqual(MacUpdateChannel.stored(in: defaults), .stable)
     }
 
-    /// Stable keeps the production appcast the app always read; Dogfood
-    /// reads the feed asset of the rolling dogfood-mac release.
-    /// (scripts/release/prerelease.test.mjs checks both against
+    /// Stable reads the production appcast through kraki.chat's copy first
+    /// (reachable from mainland China), then the one the app always read on
+    /// GitHub; Dogfood reads the feed asset of the rolling dogfood-mac
+    /// release. (scripts/release/dogfood-feed.test.mjs checks them against
     /// KrakiMac.Info.plist and the release workflow.)
     func testFeedURLPerChannel() {
-        XCTAssertEqual(MacUpdateChannel.stable.feedURL,
-                       "https://raw.githubusercontent.com/corelli18512/kraki/mac-updates/appcast.xml")
-        XCTAssertEqual(MacUpdateChannel.dogfood.feedURL,
-                       "https://github.com/corelli18512/kraki/releases/download/dogfood-mac/appcast-dogfood.xml")
+        XCTAssertEqual(MacUpdateChannel.stable.releaseFeedURLs, [
+            "https://kraki.chat/mac/appcast.xml",
+            "https://raw.githubusercontent.com/corelli18512/kraki/mac-updates/appcast.xml",
+        ])
+        XCTAssertEqual(MacUpdateChannel.stable.feedURL, "https://kraki.chat/mac/appcast.xml")
+        XCTAssertEqual(MacUpdateChannel.dogfood.releaseFeedURLs,
+                       ["https://github.com/corelli18512/kraki/releases/download/dogfood-mac/appcast-dogfood.xml"])
     }
 
     func testSwitchIsVisibleToInternalAccountsAndOnAnyDogfoodMac() {

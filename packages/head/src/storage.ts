@@ -103,7 +103,7 @@ export interface StoredRegion {
   lastSeenAt?: string;
 }
 
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 16;
 
 /** Limits of the client-written part of a user's preferences (everything but
  *  Custom Words). Real clients store a few short keys, well under 1 KB. */
@@ -486,8 +486,24 @@ export class Storage {
       }
     }
 
+    if (currentVersion < 16) {
+      // Computers removed from their account (Devices › Remove). A removed
+      // computer still holds a credential that can sign in (API key, saved
+      // GitHub token); its daemon must sign out instead of quietly signing
+      // in again (pre-launch QA 2026-12-03, B12). Only random ids, the owner
+      // and a date.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS removed_devices (
+          device_id  TEXT PRIMARY KEY,
+          user_id    TEXT NOT NULL,
+          removed_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+      `);
+    }
+
     this.db.pragma(`user_version = ${SCHEMA_VERSION}`);
     this.sweepDeletedDevices();
+    this.sweepRemovedDevices();
   }
 
   // --- Users ---
@@ -836,8 +852,14 @@ export class Storage {
       this.db.prepare('DELETE FROM voice_leases WHERE user_id = ?').run(userId);
       this.db.prepare('DELETE FROM voice_usage_daily WHERE user_id = ?').run(userId);
       this.db.prepare('DELETE FROM users WHERE user_id = ?').run(userId);
+      // Computers removed earlier are gone from `devices` but may still come
+      // back with a saved credential: they too must learn the account was
+      // deleted, not sign up again (review of #720).
+      const removedIds = (this.db.prepare('SELECT device_id FROM removed_devices WHERE user_id = ?').all(userId) as Array<{ device_id: string }>)
+        .map((row) => row.device_id);
+      this.db.prepare('DELETE FROM removed_devices WHERE user_id = ?').run(userId);
       const tombstone = this.db.prepare('INSERT OR REPLACE INTO deleted_devices (device_id) VALUES (?)');
-      for (const id of deviceIds) tombstone.run(id);
+      for (const id of [...deviceIds, ...removedIds]) tombstone.run(id);
       return deviceIds;
     })();
   }
@@ -851,6 +873,27 @@ export class Storage {
   /** Whether this device id belonged to an account that was deleted. */
   isDeletedDevice(deviceId: string): boolean {
     return this.db.prepare('SELECT 1 FROM deleted_devices WHERE device_id = ?').get(deviceId) !== undefined;
+  }
+
+  /** A computer removed from its account (Devices › Remove): its daemon is
+   *  told `device_removed` and signs out, instead of signing in again with
+   *  the credential it keeps. Cleared when it signs in again on purpose. */
+  markDeviceRemoved(deviceId: string, userId: string): void {
+    this.db.prepare('INSERT OR REPLACE INTO removed_devices (device_id, user_id) VALUES (?, ?)').run(deviceId, userId);
+  }
+
+  isRemovedDevice(deviceId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM removed_devices WHERE device_id = ?').get(deviceId) !== undefined;
+  }
+
+  clearRemovedDevice(deviceId: string): void {
+    this.db.prepare('DELETE FROM removed_devices WHERE device_id = ?').run(deviceId);
+  }
+
+  /** Forget removals older than `days` (default 365): a computer that stayed
+   *  off that long signs in again with its credential, as before. */
+  sweepRemovedDevices(days = 365): number {
+    return this.db.prepare(`DELETE FROM removed_devices WHERE removed_at < datetime('now', ?)`).run(`-${days} days`).changes;
   }
 
   /** Forget tombstones older than `days` (default 180). */
