@@ -105,9 +105,9 @@ let mockExistingConfig: unknown = null;
 const mockRefreshPath = vi.fn();
 vi.mock("../checks.js", () => ({
   SETUP_AGENTS: [
-    { id: 'claude', name: 'Claude Code', bin: 'claude', installUrl: 'https://code.claude.com/docs/en/setup' },
-    { id: 'codex', name: 'Codex', bin: 'codex', installUrl: 'https://developers.openai.com/codex/cli' },
-    { id: 'copilot', name: 'GitHub Copilot CLI', bin: 'copilot', installUrl: 'https://github.com/features/copilot/cli' },
+    { id: 'claude', name: 'Claude Code', bin: 'claude', installUrl: 'https://code.claude.com/docs/en/quickstart' },
+    { id: 'codex', name: 'Codex', bin: 'codex', installUrl: 'https://github.com/openai/codex#readme' },
+    { id: 'copilot', name: 'GitHub Copilot CLI', bin: 'copilot', installUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli' },
     { id: 'pi', name: 'Pi', bin: 'pi', installUrl: 'https://github.com/earendil-works/pi#readme' },
   ],
   probeFda: vi.fn().mockResolvedValue('granted'),
@@ -325,6 +325,18 @@ describe("runSetup — coding agents", () => {
     for (const name of ['Claude Code', 'Codex', 'GitHub Copilot CLI', 'Pi']) {
       expect(lines.some((l) => l.includes(name) && l.includes('not installed'))).toBe(true);
     }
+  });
+
+  it("says the Claude app was found and what to do, instead of only \"not installed\"", async () => {
+    agentRounds = [[
+      { ...agent('claude', 'not_installed', 0), desktopApp: 'Claude', hint: 'The Claude app is installed, but Claude Code isn\'t set up in it yet.' },
+      agent('codex', 'not_installed', 0), agent('copilot', 'not_installed', 0), agent('pi', 'not_installed', 0),
+    ]];
+    mockSelect.mockResolvedValueOnce('continue');
+    await runSetup();
+    const lines = (console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.includes('Claude Code') && l.includes('Claude app found') && l.includes("isn't set up in it yet"))).toBe(true);
+    expect(lines.some((l) => l.includes('Codex') && l.includes('not installed'))).toBe(true);
   });
 });
 

@@ -579,9 +579,9 @@ function ThisPCOfflineHint() {
 }
 
 const INSTALL_LINKS = [
-  { id: 'claude', name: 'Claude Code', url: 'https://code.claude.com/docs/en/setup' },
-  { id: 'codex', name: 'Codex', url: 'https://developers.openai.com/codex/cli' },
-  { id: 'copilot', name: 'GitHub Copilot CLI', url: 'https://github.com/features/copilot/cli' },
+  { id: 'claude', name: 'Claude Code', url: 'https://code.claude.com/docs/en/quickstart' },
+  { id: 'codex', name: 'Codex', url: 'https://github.com/openai/codex#readme' },
+  { id: 'copilot', name: 'GitHub Copilot CLI', url: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli' },
   { id: 'pi', name: 'Pi', url: 'https://github.com/earendil-works/pi#readme' },
 ];
 

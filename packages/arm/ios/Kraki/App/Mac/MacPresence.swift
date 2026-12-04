@@ -145,7 +145,8 @@ extension TentacleCLIManager {
     var canGoOnline: Bool {
         guard case .available = installState else { return false }
         switch onlineStatus {
-        case .offline, .problem, .needsLoginItems: return true
+        case .problem(let message): return TentacleCLIManager.retryHelps(message)
+        case .offline, .needsLoginItems: return true
         default: return false
         }
     }
@@ -476,12 +477,21 @@ final class MacPresenceController {
 
     /// The Dock icon follows the windows: none while Kraki only lives in the
     /// menu bar, back as soon as a window opens.
+    ///
+    /// A modal alert (an NSPanel, so not in `appWindows`) keeps it too:
+    /// Sparkle's "An error occurred while downloading the update" comes up
+    /// right after its progress window closes, and dropping the Dock icon
+    /// then hid the alert while it blocked Kraki, which looked dead.
     func updateActivationPolicy() {
         guard NSApp.activationPolicy() != .prohibited, !settlingLoginLaunch else { return }
-        let wanted: NSApplication.ActivationPolicy = Self.appWindows().isEmpty ? .accessory : .regular
+        let wanted = Self.activationPolicy(appWindows: Self.appWindows().count, modalWindowShown: NSApp.modalWindow != nil)
         guard NSApp.activationPolicy() != wanted else { return }
         NSApp.setActivationPolicy(wanted)
         if wanted == .regular { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    static func activationPolicy(appWindows: Int, modalWindowShown: Bool) -> NSApplication.ActivationPolicy {
+        appWindows == 0 && !modalWindowShown ? .accessory : .regular
     }
 
     func showMainWindow() {

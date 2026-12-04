@@ -524,6 +524,11 @@ function printAgentRow(agent: (typeof SETUP_AGENTS)[number], r: AgentCheckResult
       console.log(`    ${chalk.yellow('!')} ${agent.name}${version}  ${chalk.yellow(errorLabel(r.detail))}${r.hint ? chalk.dim(` — ${r.hint}`) : ''}`);
       break;
     default:
+      // The Claude app is there but Claude Code isn't set up in it yet.
+      if (r?.desktopApp && r.hint) {
+        console.log(`    ${chalk.yellow('!')} ${agent.name}  ${chalk.yellow(`${r.desktopApp} app found`)}${chalk.dim(` — ${r.hint}`)}`);
+        break;
+      }
       console.log(chalk.dim(`    – ${agent.name}  not installed · ${link('how to install', agent.installUrl)}`));
   }
 }

@@ -275,6 +275,33 @@ final class BuiltInTentacleTests: XCTestCase {
         XCTAssertEqual(agents[3].status, .checking)
     }
 
+    /// B12: the service signed this Mac out after Devices › Remove: say so.
+    func testRemovedFromAccountIsExplained() {
+        typealias M = TentacleCLIManager
+        XCTAssertTrue(M.removedFromAccount(config: ["exists": false, "signedOutReason": "device_removed"]))
+        XCTAssertFalse(M.removedFromAccount(config: ["exists": false, "signedOutReason": "account_deleted"]))
+        XCTAssertFalse(M.removedFromAccount(config: ["exists": false]))
+        XCTAssertFalse(M.removedFromAccount(config: ["exists": true, "signedOutReason": "device_removed"]))
+        XCTAssertFalse(M.removedFromAccount(config: nil))
+        XCTAssertTrue(M.removedFromAccountMessage.contains("removed from your Kraki account"))
+    }
+
+    /// QA p7 F4: the Claude app installed (Claude's "no Terminal" route) but
+    /// Claude Code not set up in it yet: say so instead of "not installed".
+    func testClaudeDesktopAppWithoutClaudeCodeGetsItsOwnHint() {
+        typealias C = LocalAgentsCheck
+        var agents = C.placeholders
+        agents = C.apply(line: #"{"event":"agent","id":"claude","name":"Claude Code","status":"not_installed","desktopApp":"Claude","hint":"x","installUrl":"https://code.claude.com/docs/en/quickstart"}"#, to: agents)
+        agents = C.apply(line: #"{"event":"agent","id":"codex","name":"Codex","status":"not_installed","hint":"Install Codex","installUrl":"https://github.com/openai/codex#readme"}"#, to: agents)
+        XCTAssertEqual(agents[0].desktopApp, "Claude")
+        XCTAssertTrue(agents[0].desktopAppHint?.contains("open Claude Code (the Code tab) once") == true)
+        XCTAssertNil(agents[1].desktopAppHint)
+        // Once Claude Code is set up it is an ordinary installed agent.
+        var ready = agents[0]
+        ready.status = .ready
+        XCTAssertNil(ready.desktopAppHint)
+    }
+
     func testContinueNeedsAWorkingAgentAndFullDiskAccess() {
         typealias S = ThisMacSetupStep
         XCTAssertNotNil(S.blockingReason(isChecking: true, readyAgents: 0, hasFullDiskAccess: true))

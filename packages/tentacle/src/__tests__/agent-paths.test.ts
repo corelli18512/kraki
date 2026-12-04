@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appBundledCliCandidates, findAppBundledCli, isExecutableFile, type AppCliDeps } from '../agent-paths.js';
+import { appBundledCliCandidates, findAppBundledCli, findDesktopApp, isExecutableFile, type AppCliDeps } from '../agent-paths.js';
 
 function deps(files: string[], dirs: Record<string, string[]> = {}, os = 'darwin'): AppCliDeps {
   return { os, home: '/Users/u', isExecutable: (p) => files.includes(p), listDir: (p) => dirs[p] ?? [] };
@@ -47,5 +47,16 @@ describe('agent CLIs inside desktop apps', () => {
   it('has nothing for other agents or other platforms', () => {
     expect(appBundledCliCandidates('pi', deps([]))).toEqual([]);
     expect(appBundledCliCandidates('codex', deps([], {}, 'linux'))).toEqual([]);
+  });
+});
+
+describe('the Claude desktop app without Claude Code in it', () => {
+  it('finds Claude.app in /Applications or ~/Applications, on macOS only', () => {
+    const at = (paths: string[]) => (p: string) => paths.includes(p);
+    expect(findDesktopApp('claude', { os: 'darwin', home: '/Users/sam', exists: at(['/Applications/Claude.app']) })).toBe('/Applications/Claude.app');
+    expect(findDesktopApp('claude', { os: 'darwin', home: '/Users/sam', exists: at(['/Users/sam/Applications/Claude.app']) })).toBe('/Users/sam/Applications/Claude.app');
+    expect(findDesktopApp('claude', { os: 'darwin', home: '/Users/sam', exists: at([]) })).toBeUndefined();
+    expect(findDesktopApp('claude', { os: 'win32', home: 'C:\\Users\\sam', exists: () => true })).toBeUndefined();
+    expect(findDesktopApp('codex', { os: 'darwin', home: '/Users/sam', exists: () => true })).toBeUndefined();
   });
 });
