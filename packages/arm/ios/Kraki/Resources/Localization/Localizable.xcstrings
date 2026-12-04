@@ -2,6 +2,16 @@
   "sourceLanguage" : "en",
   "strings" : {
     "" : {},
+    "Click to see what’s new and install it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按以查看新内容并安装。"
+          }
+        }
+      }
+    },
     "Computer offline · ran for %@" : {
       "comment" : "Tool timer: the computer went offline while this tool was running.",
       "localizations" : {
@@ -670,6 +680,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "_图片不可用_"
+          }
+        }
+      }
+    },
+    "Update to Kraki %@…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新到 Kraki %@…"
           }
         }
       }

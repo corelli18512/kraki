@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  checkUpdateStatus, compareBuilds, detectInstall, MAC_APPCAST_URL, MAC_DOGFOOD_APPCAST_URL, macAppDownload,
+  checkUpdateStatus, compareBuilds, detectInstall, MAC_APPCAST_MIRROR_URL, MAC_APPCAST_URL, MAC_APPCAST_URLS, MAC_DOGFOOD_APPCAST_URL, macAppDownload,
   macAppDownloadFromUrl, macVersionLabel, newestAppcastItem, parseAppcastLatest, windowsAppDaemon, windowsAppFromDaemon,
   type CheckDeps,
 } from '../update-status.js';
@@ -137,6 +137,25 @@ describe('checkUpdateStatus', () => {
       installedVia: 'windows-app', current: '0.38.11', latest: '0.39.0', latestTentacle: '0.39.0',
     });
   });
+  it('Mac app reads kraki.chat\'s copy of the appcast first, GitHub when it fails (QA w0 P1-5)', async () => {
+    expect(MAC_APPCAST_URLS).toEqual(['https://kraki.chat/mac/appcast.xml', MAC_APPCAST_URL]);
+    const mac = { method: 'mac-app' as const, appVersion: '0.2.68' };
+    const asked: string[] = [];
+    const via = (answer: (url: string) => string) => ({
+      ...deps('0.36.0'),
+      fetchText: async (url: string) => { asked.push(url); return answer(url); },
+    });
+    // The copy answers: GitHub isn't asked (it times out from mainland China).
+    expect((await checkUpdateStatus(mac, '0.35.12', via(() => APPCAST), now))?.latest).toBe('0.2.70');
+    expect(asked).toEqual([MAC_APPCAST_MIRROR_URL]);
+    // The copy fails, or serves something that isn't a feed: GitHub.
+    for (const broken of [() => { throw new Error('ETIMEDOUT'); }, () => '<!doctype html><title>Kraki</title>']) {
+      asked.length = 0;
+      const r = await checkUpdateStatus(mac, '0.35.12', via((url) => (url === MAC_APPCAST_MIRROR_URL ? broken() : APPCAST)), now);
+      expect(r?.latest).toBe('0.2.70');
+      expect(asked).toEqual([MAC_APPCAST_MIRROR_URL, MAC_APPCAST_URL]);
+    }
+  });
   it('nothing learnt (offline) → null, so the previous answer is kept', async () => {
     expect(await checkUpdateStatus({ method: 'binary' }, '0.35.12', deps(null), now)).toBeNull();
     expect(await checkUpdateStatus({ method: 'mac-app', appVersion: '0.2.68' }, '0.35.12', deps(null, new Error('x')), now)).toBeNull();
@@ -159,7 +178,7 @@ const DOGFOOD = `<rss><channel>${item('0.2.93', '94.35', `${REL}/dogfood-mac/Kra
 function feeds(channel: 'stable' | 'dogfood'): CheckDeps {
   return {
     fetchLatestTentacle: async () => '0.39.0',
-    fetchText: async (url) => (url === MAC_DOGFOOD_APPCAST_URL ? DOGFOOD : url === MAC_APPCAST_URL ? PROD : ''),
+    fetchText: async (url) => (url === MAC_DOGFOOD_APPCAST_URL ? DOGFOOD : url === MAC_APPCAST_MIRROR_URL ? PROD : ''),
     isNewer,
     macChannel: () => channel,
   };
