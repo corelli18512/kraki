@@ -9,10 +9,10 @@ it('translates agent details and the catalog at render time without translating 
   const check = { agents: new Map(), installed: [], readyCount: 0, running: false, hasResults: true, run: vi.fn() };
   render(<AgentsPanel check={check} />);
   fireEvent.click(screen.getByRole('button', { name: 'Choose an agent to install…' }));
-  expect(screen.getByText("Anthropic's coding agent.")).toBeInTheDocument();
+  expect(screen.getByText("Anthropic's coding agent. Needs a Claude plan (Pro, Max, Team…) or an Anthropic API key.")).toBeInTheDocument();
   await act(async () => { await i18next.changeLanguage('zh-Hans'); });
   expect(screen.getByRole('dialog', { name: '支持的编程 Agent' })).toBeInTheDocument();
-  expect(screen.getByText('Anthropic 的编程 Agent。')).toBeInTheDocument();
+  expect(screen.getByText('Anthropic 的编程 Agent。需要 Claude 订阅（Pro、Max、Team 等）或 Anthropic API 密钥。')).toBeInTheDocument();
   expect(screen.getByText('Claude Code')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '完成' })).toBeInTheDocument();
   expect(detailLine({ id: 'pi', name: 'Pi', status: 'ready', models: 2 })).toBe('已就绪 · 2 个模型');

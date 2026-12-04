@@ -573,6 +573,8 @@ function printAgentList(results: AgentCheckResult[], all = false): void {
   if (installed.length === 0) {
     console.log(`    ${chalk.yellow('!')} No coding agent found on this computer yet. Install one and sign in to it:`);
     for (const agent of SETUP_AGENTS) printAgentRow(agent, byId.get(agent.id));
+    // Newcomers didn't know Kraki brings no AI of its own (QA p7 F1/F2).
+    console.log(chalk.dim('    Kraki runs these agents; it has no AI of its own. Each agent has its own account, and most need a paid plan.'));
     return;
   }
   for (const agent of installed) printAgentRow(agent, byId.get(agent.id));
