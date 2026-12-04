@@ -316,6 +316,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         // SwiftUI can rebuild the main menu on reactivation — re-strip
         // the File menu so it never reappears.
         removeUnwantedMenus()
+        // An update Sparkle left to us comes up in front of the window, once.
+        MacUpdateReminder.shared.appBecameActive()
     }
 
     #if DEBUG

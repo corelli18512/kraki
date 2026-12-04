@@ -6,29 +6,35 @@
 ///
 /// The feed follows `MacUpdateChannel` (Stable or Dogfood), read at every
 /// check, so a switch applies to the next check and all scheduled ones.
+/// Scheduled updates are shown through `MacUpdateReminder` (gentle
+/// reminders), and a feed that can't be reached fails over to the next copy.
 
 #if os(macOS)
 import AppKit
 import Sparkle
 
 @MainActor
-final class MacUpdateController: NSObject, SPUUpdaterDelegate {
+final class MacUpdateController: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
     nonisolated static let productionBundleIdentifier = "chat.kraki.mac"
 
     private var started = false
+    private var feeds = MacUpdateFeedFailover()
 
     private(set) lazy var controller: SPUStandardUpdaterController = {
         SPUStandardUpdaterController(
             startingUpdater: false,
             updaterDelegate: self,
-            userDriverDelegate: nil
+            userDriverDelegate: self
         )
     }()
 
     /// Only the production app has an updater; Dev and test builds disable
     /// "Check for Updates…" instead of offering a command that does nothing.
     nonisolated static func updatesAvailable(bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> Bool {
-        bundleIdentifier == productionBundleIdentifier
+        #if DEBUG
+        if MacUpdateTestFeeds.urls != nil { return true }
+        #endif
+        return bundleIdentifier == productionBundleIdentifier
     }
 
     static func makeIfProduction() -> MacUpdateController? {
@@ -43,6 +49,7 @@ final class MacUpdateController: NSObject, SPUUpdaterDelegate {
 
         // Sparkle keeps these values in UserDefaults. Set the initial policy
         // through Info.plist and only use this object for lifecycle/actions.
+        MacUpdateReminder.shared.showUpdate = { [weak self] in self?.checkForUpdates() }
     }
 
     func start() {
@@ -66,12 +73,42 @@ final class MacUpdateController: NSObject, SPUUpdaterDelegate {
         controller.checkForUpdates(nil)
     }
 
+    /// Kraki › Check for Updates…, the menu bar's "Update to Kraki …", the
+    /// update notification. While an update is waiting this brings its alert
+    /// to the front; a menu-bar-only Kraki has to come forward for that.
     func checkForUpdates() {
+        NSApp.activate(ignoringOtherApps: true)
         controller.checkForUpdates(nil)
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? {
-        MacUpdateChannel.stored().feedURL
+        feeds.url(for: MacUpdateChannel.stored())
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        let nsError = error as NSError?
+        let channel = MacUpdateChannel.stored()
+        let next = feeds.cycleFinished(channel: channel, error: nsError, background: updateCheck == .updatesInBackground)
+        if MacUpdateFeedFailover.isFeedError(nsError) {
+            KLog.diag("[Updates] feed failed (\(nsError?.code ?? 0)); next feed \(feeds.url(for: channel))")
+        }
+        if next == .retryInBackground {
+            checkInBackgroundWhenIdle(updater)
+        }
+    }
+
+    /// Sparkle still counts the finishing session as in progress while it
+    /// reports the end of the cycle, and refuses a new check until then.
+    private func checkInBackgroundWhenIdle(_ updater: SPUUpdater, attemptsLeft: Int = 20) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            if updater.sessionInProgress {
+                if attemptsLeft > 1 { checkInBackgroundWhenIdle(updater, attemptsLeft: attemptsLeft - 1) }
+                return
+            }
+            KLog.diag("[Updates] checking again with \(feeds.url(for: MacUpdateChannel.stored()))")
+            updater.checkForUpdatesInBackground()
+        }
     }
 
     func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool {
@@ -91,6 +128,40 @@ final class MacUpdateController: NSObject, SPUUpdaterDelegate {
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         MacPresenceController.shared.beginInstallingUpdate()
+    }
+
+    // MARK: Gentle reminders (MacUpdateReminder)
+
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(
+        _ update: SUAppcastItem,
+        andInImmediateFocus immediateFocus: Bool
+    ) -> Bool {
+        MacUpdateReminderPolicy.sparkleShowsScheduledUpdate(
+            immediateFocus: immediateFocus,
+            inSetup: MacUpdateReminder.shared.inSetup
+        )
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(
+        _ handleShowingUpdate: Bool,
+        forUpdate update: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        MacUpdateReminder.shared.updateFound(
+            version: update.displayVersionString,
+            shownBySparkle: handleShowingUpdate,
+            userInitiated: state.userInitiated
+        )
+    }
+
+    func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+        MacUpdateReminder.shared.userSawUpdate()
+    }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        MacUpdateReminder.shared.sessionFinished()
     }
 }
 #endif

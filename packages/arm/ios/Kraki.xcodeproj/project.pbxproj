@@ -57,6 +57,7 @@
 		0D308117E395227EF0CE74B3 /* MacComposerVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF8680E8FA7950959D1553DE /* MacComposerVoice.swift */; };
 		0D53876497E67CC983EC6525 /* VoiceVocabularySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CEA6A534E6C629E191BE060 /* VoiceVocabularySync.swift */; };
 		0D84FEFC83BB1552A71A855F /* MessageRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 654A17BD8AED96C7CD6AA7A5 /* MessageRouter.swift */; };
+		0D918F1A2AB765ADCB17056F /* MacUpdateReminder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57BB9EF96AAB9BF329D96B7F /* MacUpdateReminder.swift */; };
 		0D94E4000C0462E3581D4126 /* PairingSheet+macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = F85975C0842C3E6C99D031CE /* PairingSheet+macOS.swift */; };
 		0DD9F4003EAF25381AF7BC92 /* BubbleImageReuseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98DCFE83552E9C0CD7A9240F /* BubbleImageReuseTests.swift */; };
 		0DE3DA58CA45BF2504EC193D /* PushPreviewFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA29992D4E7A13A7E95328F1 /* PushPreviewFormatTests.swift */; };
@@ -98,6 +99,7 @@
 		155C2AD67AD62B1E7B395DD8 /* MacSessionInfoRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C555D444C065124E13EED03 /* MacSessionInfoRules.swift */; };
 		1610D07455BDC8A6F0786E40 /* PushPreviewFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF4416EAA4CBF1F9F596E268 /* PushPreviewFormat.swift */; };
 		161E5EE812B762EFBF645B87 /* AccountUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30796AF51B916DF00057AAC1 /* AccountUsage.swift */; };
+		1651E763DB6D20129FF36E4F /* MacUpdateReminder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57BB9EF96AAB9BF329D96B7F /* MacUpdateReminder.swift */; };
 		167D25D561C85831D2AEC583 /* IOSComposerTextMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B9FF4EEEBD0CB589E441F21 /* IOSComposerTextMetricsTests.swift */; };
 		16881E6BC5940EA72BB5223D /* ComposerOverlayReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC67C6FD40A88E169633BB2A /* ComposerOverlayReporting.swift */; };
 		16BCC226ECFA06363F0F76FF /* CommandSender+Archive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652585AEAFA04DAF6532AC0B /* CommandSender+Archive.swift */; };
@@ -916,6 +918,7 @@
 		FC78727E338B18B601FFFF6E /* TKTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141616DC70091EA4EEE28FA6 /* TKTable.swift */; };
 		FCE093CC69E41DAA6487FFF2 /* ChatPerfListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EDC494E5B0CBA712CCA550C /* ChatPerfListView.swift */; };
 		FD397069CD369BF4E1C49F6F /* AppLanguageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 334E0F4925699AF38863C546 /* AppLanguageTests.swift */; };
+		FD456E6D1CF11872E8FF0B2C /* MacUpdateReminderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF183344143F85772EF7748 /* MacUpdateReminderTests.swift */; };
 		FD72A7C91DC011D9BE384C2D /* ChatPerfListVC+Relayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02085D4E841AF11F6930D76B /* ChatPerfListVC+Relayout.swift */; };
 		FE49FA38B0879AFBAC5AE3B7 /* DynamicTypeLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 527B616FAC4910A80AB2E71C /* DynamicTypeLayoutTests.swift */; };
 		FF48C125D31E2EED8D0B5A03 /* DeviceTrustBoundaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE8B08A0D358AD93F667D18E /* DeviceTrustBoundaryTests.swift */; };
@@ -1186,6 +1189,7 @@
 		5626ED6495E1877F3D9A7F74 /* ChatPlaceholderView+macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatPlaceholderView+macOS.swift"; sourceTree = "<group>"; };
 		568A76BBB39D462D02FA2D02 /* DeviceTrustViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceTrustViews.swift; sourceTree = "<group>"; };
 		56FE3464DA3DC8C37A09F34F /* SessionCardMetadataRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionCardMetadataRow.swift; sourceTree = "<group>"; };
+		57BB9EF96AAB9BF329D96B7F /* MacUpdateReminder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdateReminder.swift; sourceTree = "<group>"; };
 		57D3C80484D4B15CC55267C4 /* ReconnectAdversarialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconnectAdversarialTests.swift; sourceTree = "<group>"; };
 		57DFD94E5939F03A4A3B51AA /* MacChatScenarioCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacChatScenarioCatalog.swift; sourceTree = "<group>"; };
 		580633A6385D5F9C85E09B7C /* IOSComposerGrowthShots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSComposerGrowthShots.swift; sourceTree = "<group>"; };
@@ -1517,6 +1521,7 @@
 		DA12185341C110AEF45D05BD /* MacConnectPhoneStepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacConnectPhoneStepTests.swift; sourceTree = "<group>"; };
 		DA8DDBBEC8D134271E56AF6F /* AccountSwitchDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSwitchDataTests.swift; sourceTree = "<group>"; };
 		DAEABA66C53A4169697F5D6A /* IOSVoiceComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSVoiceComposer.swift; sourceTree = "<group>"; };
+		DAF183344143F85772EF7748 /* MacUpdateReminderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdateReminderTests.swift; sourceTree = "<group>"; };
 		DB3CFEE45B1A4588845387F7 /* MacComposerKeyProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacComposerKeyProbeTests.swift; sourceTree = "<group>"; };
 		DB94596E86EFB5AB02811365 /* PermissionAnsweredElsewhereTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionAnsweredElsewhereTests.swift; sourceTree = "<group>"; };
 		DB9CC4C2C4850A812942BB73 /* MacHTMLArtifactCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacHTMLArtifactCards.swift; sourceTree = "<group>"; };
@@ -1692,6 +1697,7 @@
 				D546816336FD2098D82DEB04 /* MacTables.swift */,
 				914714BBF4BAE455D23E1D6E /* MacUpdateChannel.swift */,
 				CD6C23118C2C309C39C2A515 /* MacUpdateController.swift */,
+				57BB9EF96AAB9BF329D96B7F /* MacUpdateReminder.swift */,
 				5469FDA14AA91327B6DF4400 /* MainWindowView.swift */,
 				735BA6282777D61A4335E5F5 /* MenuBarExtraView.swift */,
 				F499644AEF4467B28CDD1A6A /* PreferencesWindow.swift */,
@@ -2358,6 +2364,7 @@
 				96811B83F01971C85020C2C6 /* MacUnderfilledHistoryTests.swift */,
 				BC2CCAFB46B1FAF31D20CE3C /* MacUnreadEntryTests.swift */,
 				36FE9973AE5B981EB1ED6629 /* MacUpdateChannelTests.swift */,
+				DAF183344143F85772EF7748 /* MacUpdateReminderTests.swift */,
 				5B840BBE9C2E72331DE8CD87 /* MacVoiceComposerTests.swift */,
 				85A51FC2B60AA4252FFDDC45 /* MacZoomShortcutTests.swift */,
 				1A4C2C834AB79C61DC734385 /* MessageCacheWriteFailureTests.swift */,
@@ -3068,6 +3075,7 @@
 				78109BB33B9871FA7E0E7091 /* MacUnderfilledHistoryTests.swift in Sources */,
 				2F8FC1545C44E7A5A78F9025 /* MacUnreadEntryTests.swift in Sources */,
 				FA7108CEC52166F796651612 /* MacUpdateChannelTests.swift in Sources */,
+				FD456E6D1CF11872E8FF0B2C /* MacUpdateReminderTests.swift in Sources */,
 				29B069587F551B25D683BB2A /* MacVoiceComposerTests.swift in Sources */,
 				EC0003EF1115E6F15334C2D3 /* MacZoomShortcutTests.swift in Sources */,
 				20113C22868D1373EAB76FB6 /* MessageCacheWriteFailureTests.swift in Sources */,
@@ -3489,6 +3497,7 @@
 				29FFC9E9F372B2E4E761152D /* MacTransientScroller.swift in Sources */,
 				0CFB5B693FEC25B39AD4C6EA /* MacUpdateChannel.swift in Sources */,
 				B28AD9034476281891032293 /* MacUpdateController.swift in Sources */,
+				1651E763DB6D20129FF36E4F /* MacUpdateReminder.swift in Sources */,
 				B481E371DBAC6C56C5F80E1E /* MainTabView.swift in Sources */,
 				BDBC81A8682AC662CD78C2F1 /* MainWindowView.swift in Sources */,
 				4E27FE6760FD0B131488F0FF /* MenuBarExtraView.swift in Sources */,
@@ -3800,6 +3809,7 @@
 				4BCE0573ABECAD4387747A78 /* MacTransientScroller.swift in Sources */,
 				EE2CDDD0211830EDEA2AE69A /* MacUpdateChannel.swift in Sources */,
 				C0AD5E96F22955DB2473E341 /* MacUpdateController.swift in Sources */,
+				0D918F1A2AB765ADCB17056F /* MacUpdateReminder.swift in Sources */,
 				1BA230F7EC3DA0D4AF911D14 /* MainWindowView.swift in Sources */,
 				000021788275B9A715E2E204 /* MenuBarExtraView.swift in Sources */,
 				D760ADD6B42A59302671894C /* MessageBodyParser.swift in Sources */,

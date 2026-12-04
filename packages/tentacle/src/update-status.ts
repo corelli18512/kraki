@@ -10,6 +10,9 @@
  * tentacle versions. The Mac follows the update channel chosen in Kraki for
  * Mac (Settings › General › Updates): Stable reads the production appcast,
  * Dogfood the dogfood feed (which also lists the newest formal release).
+ * Stable is read from kraki.chat's copy first, as Kraki for Mac does
+ * (MacUpdateChannel.swift): raw.githubusercontent.com times out from
+ * mainland China.
  *
  * Mac versions are reported so that every app orders them like Sparkle does
  * (by build): a formal build is its version (`0.2.92`), a dogfood build
@@ -37,6 +40,10 @@ import { loadManagedBy, sameWindowsPath, WINDOWS_APP_OWNER, type ManagedByMarker
 const logger = createLogger('update-status');
 
 export const MAC_APPCAST_URL = 'https://raw.githubusercontent.com/corelli18512/kraki/mac-updates/appcast.xml';
+/** The same signed appcast, copied by kraki.chat every 5 minutes (MacUpdateChannel.stableMirrorFeedURL). */
+export const MAC_APPCAST_MIRROR_URL = 'https://kraki.chat/mac/appcast.xml';
+/** Stable, in the order Kraki for Mac reads them. */
+export const MAC_APPCAST_URLS: readonly string[] = [MAC_APPCAST_MIRROR_URL, MAC_APPCAST_URL];
 /** Kraki for Mac's Dogfood channel (MacUpdateChannel.dogfoodFeedURL). */
 export const MAC_DOGFOOD_APPCAST_URL = 'https://github.com/corelli18512/kraki/releases/download/dogfood-mac/appcast-dogfood.xml';
 export type MacUpdateChannel = 'stable' | 'dogfood';
@@ -284,9 +291,13 @@ export async function checkUpdateStatus(
     if (!current) return null;
     const channel = (d.macChannel ?? readMacUpdateChannel)(install.appBundleId);
     let newest: AppcastItem | undefined;
-    try {
-      newest = newestAppcastItem(await d.fetchText(channel === 'dogfood' ? MAC_DOGFOOD_APPCAST_URL : MAC_APPCAST_URL));
-    } catch { /* keep undefined */ }
+    // The first copy that can be fetched and lists a version (not, say, an error page).
+    for (const url of channel === 'dogfood' ? [MAC_DOGFOOD_APPCAST_URL] : MAC_APPCAST_URLS) {
+      try {
+        newest = newestAppcastItem(await d.fetchText(url));
+      } catch { /* try the next copy */ }
+      if (newest) break;
+    }
     if (!newest && !latestTentacle) return null;
     let latest: string | undefined;
     if (newest) {

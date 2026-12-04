@@ -609,6 +609,10 @@ struct MacApp: App {
                     launchCoordinator.recordSelectedSession(sessionId)
                 }
                 #endif
+                .onChange(of: launchCoordinator.phase, initial: true) { _, phase in
+                    // No update alert on top of first-run setup (MacUpdateReminder).
+                    MacUpdateReminder.shared.inSetup = phase == .signedOut
+                }
                 .onChange(of: appState.hasStoredCredentials) { _, hasStoredCredentials in
                     launchCoordinator.reconcileAuthentication(
                         hasStoredCredentials: hasStoredCredentials,

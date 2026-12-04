@@ -11,13 +11,27 @@ Kraki's signed production macOS GUI uses Sparkle 2 for in-app updates.
 - Production builds check the stable appcast after launch and then on Sparkle's 24-hour schedule.
 - `Kraki > Check for Updates...` starts an explicit check and shows Sparkle's standard update UI.
 - Updates are downloaded only after the user chooses to install them. The app is then relaunched by Sparkle.
-- Debug and `Kraki Dev.app` builds do not start Sparkle and cannot consume the production feed.
+- Debug and `Kraki Dev.app` builds do not start Sparkle and cannot consume the production feed (except with `KRAKI_UPDATE_TEST_FEEDS`, below).
 
-The current feed is:
+### Scheduled updates must be seen (gentle reminders)
 
-`https://raw.githubusercontent.com/corelli18512/kraki/mac-updates/appcast.xml`
+Kraki mostly runs in the menu bar without a window. For such an app Sparkle's standard driver shows a scheduled update alert behind other apps, so nobody saw it (pre-launch QA 2026-12-03, p11 F-M3). Kraki implements Sparkle's gentle reminders (`MacUpdateReminder.swift`):
+
+- Sparkle shows the alert itself only when it would be in immediate focus (right after launch), and never on top of first-run setup.
+- Otherwise Kraki shows it: the menu bar menu offers **Update to Kraki 0.2.97…** until the update session ends, a notification "Kraki 0.2.97 is available" is posted (when notifications are on), and the alert comes up in front of the window the next time Kraki comes forward (once). The menu item and the notification bring it forward at once.
+
+### Feeds
+
+Stable is read from two copies of the same signed appcast, in this order:
+
+1. `https://kraki.chat/mac/appcast.xml`: kraki.chat copies the appcast byte for byte every 5 minutes (`deploy/kraki-download-links.sh` in the kraki-landing repo). raw.githubusercontent.com times out from mainland China without a proxy (QA w0 P1-5).
+2. `https://raw.githubusercontent.com/corelli18512/kraki/mac-updates/appcast.xml`: the original, which release.yml publishes.
+
+When a copy can't be fetched or isn't a valid signed feed (`SUDownloadError`, `SUAppcastParseError`, `SUAppcastError`), the next check uses the other copy, and a scheduled check is retried at once with it. The working copy is kept for the rest of the run. `SURequireSignedFeed` makes a tampered copy fail like an unreachable one. Kraki's built-in tentacle reads the copies in the same order when it reports "Kraki for Mac x is available" to other devices (`update-status.ts`).
 
 The `mac-updates` branch contains only the generated appcast. Release archives remain GitHub Release assets.
+
+Debug builds can run the whole flow against test feeds: `KRAKI_UPDATE_TEST_FEEDS=<url>,<url>` turns Sparkle on and replaces the channel's feeds (they must be signed with the key in the app's `SUPublicEDKey`, so a test copy of the app needs its own key).
 
 A Mac switched to Dogfood in Settings › General › Updates (internal accounts) reads the dogfood feed instead; see `docs/dogfood.md`.
 

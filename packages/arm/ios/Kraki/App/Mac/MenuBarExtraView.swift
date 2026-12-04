@@ -3,6 +3,7 @@
 /// The menu bar answers "is this Mac online?" and gets you to what needs
 /// you; everything else lives in the window (see MacPresence.swift):
 ///   • This Mac's status (click: Settings › This Mac)
+///   • "Update to Kraki 0.2.97…" while an update waits (MacUpdateReminder)
 ///   • Needs You — sessions waiting on a permission or an answer
 ///   • Open Kraki, Show/Hide Account Usage
 ///   • Go Online / Go Offline
@@ -22,6 +23,13 @@ struct MenuBarExtraView: View {
 
     var body: some View {
         statusItem
+
+        if let version = MacUpdateReminder.shared.availableVersion {
+            Divider()
+            Button("Update to Kraki \(version)…") {
+                MacUpdateReminder.shared.bringToFront()
+            }
+        }
 
         let waiting = MenuBarNeedsYou.sessions(in: appState)
         if !waiting.isEmpty {
