@@ -617,20 +617,21 @@ export class RelayClient {
 
   /** Called once when the relay reports that the account was deleted. */
   onAccountDeleted: (() => void) | null = null;
-  /** This computer was removed from the account (Devices › Remove): the
-   *  relay said `device_removed`, or it no longer knows this device and no
+  /** The relay won't take this computer back by itself. `confirmed`: it said
+   *  `device_removed` (Devices › Remove): sign out for good; signing in again
+   *  with a saved credential would undo the removal. Otherwise it no longer
+   *  knows this device (removed before relays said so, or it lost it) and no
    *  credential remains to sign in again. Permanent until the user signs in
-   *  again; restarting cannot help, and signing in again by itself with a
-   *  saved credential would undo the removal. */
-  onDeviceRemoved: (() => void) | null = null;
+   *  again either way; restarting cannot help. */
+  onDeviceRemoved: ((confirmed: boolean) => void) | null = null;
   private deviceRemovedHandled = false;
 
-  private deviceRemoved(): void {
+  private deviceRemoved(confirmed: boolean): void {
     if (this.deviceRemovedHandled) return;
     this.deviceRemovedHandled = true;
-    logger.warn('This computer was removed from the Kraki account; disconnecting for good');
+    logger.warn({ confirmed }, 'This computer was removed from the Kraki account; disconnecting for good');
     this.disconnect();
-    if (this.onDeviceRemoved) this.onDeviceRemoved();
+    if (this.onDeviceRemoved) this.onDeviceRemoved(confirmed);
     else this.onFatalError?.('This computer was removed from your Kraki account. Run `kraki` to sign in again.');
   }
 
@@ -673,7 +674,7 @@ export class RelayClient {
       // Removed from the account (Devices › Remove). Never fall back to the
       // saved credential here: that is what brought removed computers back.
       if (authError.code === 'device_removed') {
-        this.deviceRemoved();
+        this.deviceRemoved(true);
         return;
       }
       if (authError.code === 'wrong_region' && authError.redirect) {
@@ -693,7 +694,7 @@ export class RelayClient {
           // Removed from the account (e.g. while offline) and no token to sign
           // in again with: nothing will ever succeed until the user signs in.
           logger.warn('This computer was removed from the account and has no saved sign-in');
-          this.deviceRemoved();
+          this.deviceRemoved(false);
           return;
         }
         // A relay without removal records (older, or self-hosted): the device

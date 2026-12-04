@@ -35,6 +35,16 @@
         }
       }
     },
+    "This Mac was removed from your Kraki account. To run agents here again, sign out (Settings › Account) and sign in." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 已从你的 Kraki 账户中移除。如需在这里再次运行 Agent，请先退出登录（设置 › 账户），然后重新登录。"
+          }
+        }
+      }
+    },
     "Took %@" : {
       "comment" : "Tool timer: how long a finished tool ran.",
       "localizations" : {

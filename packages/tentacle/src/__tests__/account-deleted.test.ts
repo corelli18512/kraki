@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { forgetDeletedAccount, readSignedOutReason } from '../account-deleted.js';
+import { forgetDeletedAccount, readSignedOutReason, signedOutReasonIfAny } from '../account-deleted.js';
+import { saveConfig } from '../config.js';
 
 describe('forgetDeletedAccount', () => {
   let home: string;
@@ -41,6 +42,10 @@ describe('forgetDeletedAccount', () => {
     expect(readSignedOutReason()).toBe('device_removed');
     forgetDeletedAccount();
     expect(readSignedOutReason()).toBe('account_deleted');
+    // Set up again: the reason no longer applies (review of #720).
+    expect(signedOutReasonIfAny()).toBe('account_deleted');
+    saveConfig({ relay: 'wss://relay.kraki.chat', authMethod: 'github_token', device: { name: 'Mac', id: 'dev_new' } } as never);
+    expect(signedOutReasonIfAny()).toBeNull();
   });
 
   it('is fine when nothing is there', () => {

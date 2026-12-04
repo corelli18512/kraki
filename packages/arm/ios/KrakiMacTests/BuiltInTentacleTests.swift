@@ -275,6 +275,17 @@ final class BuiltInTentacleTests: XCTestCase {
         XCTAssertEqual(agents[3].status, .checking)
     }
 
+    /// B12: the service signed this Mac out after Devices › Remove: say so.
+    func testRemovedFromAccountIsExplained() {
+        typealias M = TentacleCLIManager
+        XCTAssertTrue(M.removedFromAccount(config: ["exists": false, "signedOutReason": "device_removed"]))
+        XCTAssertFalse(M.removedFromAccount(config: ["exists": false, "signedOutReason": "account_deleted"]))
+        XCTAssertFalse(M.removedFromAccount(config: ["exists": false]))
+        XCTAssertFalse(M.removedFromAccount(config: ["exists": true, "signedOutReason": "device_removed"]))
+        XCTAssertFalse(M.removedFromAccount(config: nil))
+        XCTAssertTrue(M.removedFromAccountMessage.contains("removed from your Kraki account"))
+    }
+
     func testContinueNeedsAWorkingAgentAndFullDiskAccess() {
         typealias S = ThisMacSetupStep
         XCTAssertNotNil(S.blockingReason(isChecking: true, readyAgents: 0, hasFullDiskAccess: true))

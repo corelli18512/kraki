@@ -557,7 +557,18 @@ export async function startWorker(): Promise<WorkerResult> {
     })();
   };
 
-  relay.onDeviceRemoved = () => {
+  relay.onDeviceRemoved = (confirmed) => {
+    if (!confirmed) {
+      // Unknown to the relay and nothing to sign in with: keep the config (the
+      // relay may just have lost the device) and stop until the user acts.
+      logger.fatal('This computer was removed from your Kraki account. Run `kraki` to sign in again.');
+      void (async () => {
+        await shutdown('device-removed').catch(() => {});
+        const { PERMANENT_EXIT_CODE } = await import('./daemon-supervisor.js');
+        process.exit(PERMANENT_EXIT_CODE);
+      })();
+      return;
+    }
     // Devices › Remove says the computer "is signed out of your account":
     // make it so. Forget the saved sign-in and identity (a removed, lost or
     // sold computer must not sign in again by itself) and stop starting at

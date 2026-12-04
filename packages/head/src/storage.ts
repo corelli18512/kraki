@@ -852,9 +852,14 @@ export class Storage {
       this.db.prepare('DELETE FROM voice_leases WHERE user_id = ?').run(userId);
       this.db.prepare('DELETE FROM voice_usage_daily WHERE user_id = ?').run(userId);
       this.db.prepare('DELETE FROM users WHERE user_id = ?').run(userId);
+      // Computers removed earlier are gone from `devices` but may still come
+      // back with a saved credential: they too must learn the account was
+      // deleted, not sign up again (review of #720).
+      const removedIds = (this.db.prepare('SELECT device_id FROM removed_devices WHERE user_id = ?').all(userId) as Array<{ device_id: string }>)
+        .map((row) => row.device_id);
       this.db.prepare('DELETE FROM removed_devices WHERE user_id = ?').run(userId);
       const tombstone = this.db.prepare('INSERT OR REPLACE INTO deleted_devices (device_id) VALUES (?)');
-      for (const id of deviceIds) tombstone.run(id);
+      for (const id of [...deviceIds, ...removedIds]) tombstone.run(id);
       return deviceIds;
     })();
   }

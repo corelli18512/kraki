@@ -52,6 +52,27 @@ describe('removed computers', () => {
     expect(await backend.startChallenge('dev_never')).toMatchObject({ ok: false, code: 'unknown_device' });
   });
 
+  it('a removal made while a sign-in waits for its provider wins (review of #720)', async () => {
+    let release!: () => void;
+    const slow = {
+      name: 'slow',
+      authenticate: () => new Promise((resolve) => { release = () => resolve({ ok: true, user: { id: 'u1', login: 'priya', provider: 'slow' } }); }),
+    };
+    const providers = new Map();
+    providers.set('github', slow);
+    const slowBackend = new LocalAuthBackend({ storage, authProviders: providers });
+    const signIn = slowBackend.authenticate(
+      { method: 'github_token', token: 't' } as never,
+      { name: 'Priya’s Mac', role: 'tentacle', kind: 'desktop', deviceId: 'dev_mac', publicKey: KEY },
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    await backend.removeDevice('u1', 'dev_mac');
+    release();
+    expect(await signIn).toMatchObject({ ok: false, code: 'device_removed' });
+    expect(storage.getDevice('dev_mac')).toBeFalsy();
+    expect(storage.isRemovedDevice('dev_mac')).toBe(true);
+  });
+
   it('signing in again with the account credential clears the removal', async () => {
     await backend.removeDevice('u1', 'dev_mac');
     const result = await backend.authenticate(
@@ -63,10 +84,17 @@ describe('removed computers', () => {
     expect((await backend.startChallenge('dev_mac')).ok).toBe(true);
   });
 
-  it('deleting the account drops its removal records; old ones are swept', () => {
-    storage.markDeviceRemoved('dev_mac', 'u1');
+  it('deleting the account turns its removal records into account-deleted ones; old ones are swept', async () => {
+    await backend.removeDevice('u1', 'dev_mac');
     storage.deleteUser('u1');
     expect(storage.isRemovedDevice('dev_mac')).toBe(false);
+    // The removed laptop must learn the account is gone, not sign it up again.
+    expect(storage.isDeletedDevice('dev_mac')).toBe(true);
+    expect(await backend.startChallenge('dev_mac')).toMatchObject({ ok: false, code: 'account_deleted' });
+    expect(await backend.authenticate(
+      { method: 'open' },
+      { name: 'Priya’s Mac', role: 'tentacle', kind: 'desktop', deviceId: 'dev_mac', publicKey: KEY },
+    )).toMatchObject({ ok: false, code: 'account_deleted' });
 
     storage.markDeviceRemoved('dev_old', 'u9');
     (storage as unknown as { db: { prepare(sql: string): { run(...a: unknown[]): void } } }).db

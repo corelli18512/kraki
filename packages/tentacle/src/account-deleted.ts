@@ -42,6 +42,16 @@ export function forgetDeletedAccount(reason: SignedOutReason = 'account_deleted'
   } catch { /* best effort */ }
 }
 
+/** The recorded reason, or null when the daemon didn't sign this computer out. */
+export function signedOutReasonIfAny(): SignedOutReason | null {
+  try {
+    const { reason } = JSON.parse(readFileSync(signedOutReasonPath(), 'utf8')) as { reason?: string };
+    return reason === 'device_removed' || reason === 'account_deleted' ? reason : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readSignedOutReason(): SignedOutReason {
   try {
     const { reason } = JSON.parse(readFileSync(signedOutReasonPath(), 'utf8')) as { reason?: string };

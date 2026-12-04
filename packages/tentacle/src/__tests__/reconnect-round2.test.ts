@@ -53,7 +53,7 @@ describe('PR577 round2 Tentacle revocation wire compatibility', () => {
     c.onDeviceRemoved = removed; c.onFatalError = fatal; c.connect(); sockets[0].emit('open');
     sockets[0].emit('message', Buffer.from(JSON.stringify({ type: 'auth_error', code: 'device_removed', message: 'removed' })));
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(removed).toHaveBeenCalledTimes(1); expect(fatal).not.toHaveBeenCalled();
+    expect(removed).toHaveBeenCalledTimes(1); expect(removed).toHaveBeenCalledWith(true); expect(fatal).not.toHaveBeenCalled();
     // No second socket, so no token sign-in that would undo the removal.
     expect(sockets).toHaveLength(1);
     expect(sockets[0].sent.map((f: string) => JSON.parse(f).auth?.method).filter(Boolean)).toEqual(['challenge']);
@@ -63,6 +63,8 @@ describe('PR577 round2 Tentacle revocation wire compatibility', () => {
     sockets[0].emit('message', Buffer.from(JSON.stringify({ type: 'auth_error', code: 'unknown_device', message: 'removed' })));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(removed).toHaveBeenCalledTimes(1); expect(sockets).toHaveLength(1);
+    // Not confirmed by the relay: the daemon keeps its config (review of #720).
+    expect(removed).toHaveBeenCalledWith(false);
   });
 });
 
