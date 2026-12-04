@@ -75,7 +75,7 @@ struct LocalAgentsPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("No coding agent found on this Mac yet.")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.textPrimary)
-            Text("Kraki runs agents like Claude Code, Codex, GitHub Copilot CLI or Pi. Install one, sign in to it, then click Check Again.")
+            Text("Kraki doesn’t include an AI itself: it runs a coding agent you install, such as Claude Code, Codex, GitHub Copilot CLI or Pi. Each has its own account, and most need a paid plan. Install one, sign in to it, then click Check Again.")
                 .font(.system(size: 11)).foregroundStyle(Color.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
             // Installed the Claude app (the "no Terminal" route): say what's missing.
