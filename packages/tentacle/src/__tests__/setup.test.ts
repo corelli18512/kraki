@@ -322,6 +322,8 @@ describe("runSetup — coding agents", () => {
     await runSetup();
     const lines = (console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]));
     expect(lines.some((l) => l.includes('No coding agent found'))).toBe(true);
+    // QA p7 F1/F2: say that Kraki brings no AI of its own and that agents need accounts/plans.
+    expect(lines.some((l) => l.includes('it has no AI of its own') && l.includes('most need a paid plan'))).toBe(true);
     for (const name of ['Claude Code', 'Codex', 'GitHub Copilot CLI', 'Pi']) {
       expect(lines.some((l) => l.includes(name) && l.includes('not installed'))).toBe(true);
     }

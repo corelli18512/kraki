@@ -63,19 +63,19 @@ final class LocalAgentsCheck {
 
     static let catalog: [CatalogEntry] = [
         CatalogEntry(id: "claude", name: "Claude Code", maker: "Anthropic",
-                     blurb: String(localized: "Anthropic's coding agent."),
+                     blurb: String(localized: "Anthropic's coding agent. Needs a Claude plan (Pro, Max, Team…) or an Anthropic API key."),
                      detect: String(localized: "Found as `claude` in Terminal, or inside the Claude desktop app."),
                      installURL: URL(string: "https://code.claude.com/docs/en/quickstart")!),
         CatalogEntry(id: "codex", name: "Codex", maker: "OpenAI",
-                     blurb: String(localized: "OpenAI's coding agent."),
+                     blurb: String(localized: "OpenAI's coding agent. Needs a ChatGPT plan or an OpenAI API key."),
                      detect: String(localized: "Found as `codex` in Terminal, or inside the ChatGPT desktop app."),
                      installURL: URL(string: "https://github.com/openai/codex#readme")!),
         CatalogEntry(id: "copilot", name: "GitHub Copilot CLI", maker: "GitHub",
-                     blurb: String(localized: "GitHub Copilot in the terminal. Needs a Copilot plan."),
+                     blurb: String(localized: "GitHub Copilot in the terminal. Needs a Copilot plan; Copilot Free works, with limits."),
                      detect: String(localized: "Found as `copilot` in Terminal."),
                      installURL: URL(string: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli")!),
         CatalogEntry(id: "pi", name: "Pi", maker: "Earendil",
-                     blurb: String(localized: "An open coding agent that works with many model providers and your own API keys."),
+                     blurb: String(localized: "A free, open coding agent. Connect it to a model provider with an API key or a plan you already have."),
                      detect: String(localized: "Found as `pi` in Terminal."),
                      installURL: URL(string: "https://github.com/earendil-works/pi#readme")!),
     ]
