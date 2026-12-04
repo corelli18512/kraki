@@ -296,6 +296,17 @@ final class SessionNavigationRouteTests: XCTestCase {
         XCTAssertFalse(route.inPlace)
     }
 
+    func testPagesLeftByGoingBackAreTheOnesNoLongerOnTheStack() {
+        let stack = [SessionNavID(id: "src"), SessionNavID(id: "pending-1")]
+        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(from: stack, to: [SessionNavID(id: "src")]), ["pending-1"])
+        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(from: stack, to: []), ["src", "pending-1"])
+        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(from: [], to: stack), [])
+        // The in-place swap to the created Session leaves the placeholder too;
+        // its pending mark is already gone by then (CommandSender).
+        XCTAssertEqual(SessionNavigationRoute.leftPlaceholders(
+            from: stack, to: [SessionNavID(id: "src"), SessionNavID(id: "created")]), ["pending-1"])
+    }
+
     func testForkPushesOnTopOfItsSource() {
         let route = SessionNavigationRoute.open(
             "fork", in: [SessionNavID(id: "src")],

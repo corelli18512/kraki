@@ -46,6 +46,13 @@ enum SessionNavigationRoute {
         return Result(path: [SessionNavID(id: target)], inPlace: false)
     }
 
+    /// Pages that were on the stack and no longer are (the user went back
+    /// past them).
+    static func leftPlaceholders(from old: [SessionNavID], to new: [SessionNavID]) -> [String] {
+        let kept = Set(new.map(\.id))
+        return old.map(\.id).filter { !kept.contains($0) }
+    }
+
     /// The stack without the pages of removed Sessions: a deleted fork
     /// returns to its source chat, not to the list.
     static func removing(_ removed: Set<String>, from path: [SessionNavID]) -> [SessionNavID] {
