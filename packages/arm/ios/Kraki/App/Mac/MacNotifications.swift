@@ -222,7 +222,11 @@ extension MacNotifications: UNUserNotificationCenterDelegate {
         withCompletionHandler handler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
-        if let sessionId = userInfo["sessionId"] as? String {
+        if userInfo["kind"] as? String == MacUpdateReminder.notificationKind {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { MacUpdateReminder.shared.bringToFront() }
+            }
+        } else if let sessionId = userInfo["sessionId"] as? String {
             DispatchQueue.main.async {
                 NSApp.activate(ignoringOtherApps: true)
                 NotificationCenter.default.post(

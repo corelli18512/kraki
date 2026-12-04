@@ -1173,7 +1173,7 @@ jobs:
       needs.prepare.outputs.publish_mode == 'publish' &&
       startsWith(needs.prepare.outputs.release_tag, 'mac-v')
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 30
     concurrency:
       group: mac-updates-appcast
       cancel-in-progress: false
@@ -1316,6 +1316,26 @@ jobs:
           COMPONENT: mac
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/release/prerelease.mjs recover
+
+      - name: Check kraki.chat's copy of the appcast
+        # Kraki for Mac reads https://kraki.chat/mac/appcast.xml first (GitHub's
+        # raw host is blocked in mainland China); the landing server copies the
+        # appcast every 5 minutes. A copy that stopped refreshing is still a
+        # valid signed feed, so Macs would silently stop seeing releases:
+        # say so here. Never fails the release.
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          PUBLISHED="$RUNNER_TEMP/sparkle-appcast/archives/appcast.xml"
+          for i in $(seq 1 40); do
+            if curl -fsSL --max-time 20 https://kraki.chat/mac/appcast.xml -o "$RUNNER_TEMP/mirror-appcast.xml" \
+              && cmp -s "$PUBLISHED" "$RUNNER_TEMP/mirror-appcast.xml"; then
+              echo "kraki.chat serves the new appcast."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::warning title=Mac update feed copy::https://kraki.chat/mac/appcast.xml still differs from the published appcast after 10 minutes. Check kraki-download-links on the kraki.chat server; until then Macs (mainland China first) don't see this release."
 
   # ─── Publish npm packages ──────────────────────────────
 
