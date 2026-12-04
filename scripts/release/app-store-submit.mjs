@@ -13,7 +13,13 @@
  *      processed build unless --build) is attached;
  *   3. "What's New" is set from release-notes/app-store-<version>.md
  *      (`## en-US`, `## zh-Hans`, … sections, one per App Store locale);
- *   4. the version is added to a review submission, which is submitted.
+ *   4. the version is added to a review submission, which is submitted. An
+ *      open draft submission that already holds other items is refused (it
+ *      would send them to review too).
+ *
+ * A failure part-way (Apple refuses the submission) can leave the version
+ * "Ready for Review" with the build attached; finish or undo that in App
+ * Store Connect. Resubmitting a rejected version is for the web UI.
  *
  * Environment: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID,
  * APP_STORE_CONNECT_PRIVATE_KEY_BASE64 (the .p8 file, base64), and
@@ -22,6 +28,7 @@
 
 import { createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const API = 'https://api.appstoreconnect.apple.com';
 const EDITABLE = new Set(['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY']);
@@ -51,9 +58,13 @@ function token(keyId, issuer, pem) {
 
 async function main() {
   const args = process.argv.slice(2);
-  const submit = args.includes('--submit');
+  const submit = args.filter((a, i) => a === '--submit' && args[i - 1] !== '--build').length > 0;
   const buildIdx = args.indexOf('--build');
   const buildNumber = buildIdx >= 0 ? args[buildIdx + 1] : undefined;
+  if (buildIdx >= 0 && !/^\d+(\.\d+)*$/.test(buildNumber ?? '')) {
+    console.error(`--build needs a build number, got ${JSON.stringify(buildNumber)}`);
+    process.exit(2);
+  }
   const [appStoreVersion, buildVersion] = args.filter((a, i) => !a.startsWith('--') && (buildIdx < 0 || i !== buildIdx + 1));
   if (!/^\d+\.\d+(\.\d+)?$/.test(appStoreVersion ?? '') || !/^\d+\.\d+\.\d+$/.test(buildVersion ?? '')) {
     console.error('Usage: app-store-submit.mjs <app-store-version> <build-version> [--build <number>] [--submit]');
@@ -83,17 +94,33 @@ async function main() {
   if (!app) throw new Error(`No app for ${bundleId}`);
   console.log(`App ${app.attributes.name} (${app.id})`);
 
-  const versions = (await api('GET', `/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=20`)).data ?? [];
-  for (const v of versions.slice(0, 5)) console.log(`  version ${v.attributes.versionString}: ${v.attributes.appStoreState}`);
-  let version = versions.find((v) => v.attributes.versionString === appStoreVersion);
-  if (version && !EDITABLE.has(version.attributes.appStoreState)) {
-    throw new Error(`Version ${appStoreVersion} is ${version.attributes.appStoreState}; not touching it`);
+  // appVersionState replaces the deprecated appStoreState (API 3.7).
+  const state = (v) => v.attributes.appVersionState ?? v.attributes.appStoreState;
+  const recent = (await api('GET', `/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=5`)).data ?? [];
+  for (const v of recent) console.log(`  version ${v.attributes.versionString}: ${state(v)}`);
+  let version = (await api('GET', `/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS&filter[versionString]=${encodeURIComponent(appStoreVersion)}`)).data?.[0];
+  if (version && !EDITABLE.has(state(version))) {
+    throw new Error(`Version ${appStoreVersion} is ${state(version)}; not touching it`);
   }
 
-  const builds = (await api('GET', `/v1/builds?filter[app]=${app.id}&filter[preReleaseVersion.version]=${buildVersion}${buildNumber ? `&filter[version]=${buildNumber}` : ''}&sort=-uploadedDate&limit=5`)).data ?? [];
-  const build = builds.find((b) => b.attributes.processingState === 'VALID');
+  const builds = (await api('GET', `/v1/builds?filter[app]=${app.id}&filter[preReleaseVersion.platform]=IOS&filter[preReleaseVersion.version]=${encodeURIComponent(buildVersion)}${buildNumber ? `&filter[version]=${encodeURIComponent(buildNumber)}` : ''}&sort=-uploadedDate&limit=5`)).data ?? [];
   for (const b of builds) console.log(`  build ${buildVersion} (${b.attributes.version}): ${b.attributes.processingState}, expired=${b.attributes.expired}`);
+  if (builds[0] && builds[0].attributes.processingState !== 'VALID' && !buildNumber) {
+    throw new Error(`The newest build ${buildVersion} (${builds[0].attributes.version}) is ${builds[0].attributes.processingState}; wait for it or pass --build`);
+  }
+  const build = builds.find((b) => b.attributes.processingState === 'VALID');
   if (!build) throw new Error(`No processed build ${buildVersion}${buildNumber ? ` (${buildNumber})` : ''} yet`);
+  console.log(`Using build ${buildVersion} (${build.attributes.version})`);
+
+  // Checked before any write: an open draft that already holds something
+  // else would send it to review too.
+  const open = (await api('GET', `/v1/reviewSubmissions?filter[app]=${app.id}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW`)).data?.[0];
+  if (open) {
+    const items = (await api('GET', `/v1/reviewSubmissions/${open.id}/items?limit=50`)).data ?? [];
+    console.log(`Open draft review submission ${open.id} with ${items.length} item(s)`);
+    if (items.length) throw new Error('An open review submission already holds items; submit or clear it in App Store Connect first');
+  }
+
   if (build.attributes.expired) throw new Error(`Build ${build.attributes.version} has expired`);
 
   if (!version) {
@@ -112,15 +139,18 @@ async function main() {
 
   const locs = version ? (await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations?limit=50`)).data ?? [] : [];
   for (const loc of locs) {
-    const text = whatsNew[loc.attributes.locale] ?? whatsNew['en-US'];
-    step(`What's New for ${loc.attributes.locale} (${text.split('\n').length} lines)`);
+    const own = whatsNew[loc.attributes.locale];
+    const text = own ?? whatsNew['en-US'];
+    step(`What's New for ${loc.attributes.locale} (${text.split('\n').length} lines${own ? '' : ', en-US fallback'})`);
     if (submit) await api('PATCH', `/v1/appStoreVersionLocalizations/${loc.id}`, { data: { type: 'appStoreVersionLocalizations', id: loc.id, attributes: { whatsNew: text } } });
+  }
+  for (const locale of Object.keys(whatsNew)) {
+    if (locs.length && !locs.some((l) => l.attributes.locale === locale)) console.log(`::warning::${notesFile} has "## ${locale}", which this version doesn't have`);
   }
   if (!version) step(`What's New for every locale of the new version (from ${notesFile})`);
 
   step(`submit ${appStoreVersion} for review`);
   if (!submit) return;
-  const open = (await api('GET', `/v1/reviewSubmissions?filter[app]=${app.id}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW`)).data?.[0];
   const submission = open ?? (await api('POST', '/v1/reviewSubmissions', {
     data: { type: 'reviewSubmissions', attributes: { platform: 'IOS' }, relationships: { app: { data: { type: 'apps', id: app.id } } } },
   })).data;
@@ -136,6 +166,6 @@ async function main() {
   console.log(`Submitted: review submission ${done.id}, state ${done.attributes.state}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((err) => { console.error(`::error::${err.message}`); process.exit(1); });
 }
