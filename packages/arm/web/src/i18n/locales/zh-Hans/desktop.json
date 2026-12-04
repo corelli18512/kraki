@@ -113,13 +113,13 @@
     "title": "使用哪个 Kraki 运行你的 Agent"
   },
   "agents": {
-    "claudeBlurb": "Anthropic 的编程 Agent。需要 Claude 订阅（Pro 或 Max）或 Anthropic API 密钥。",
+    "claudeBlurb": "Anthropic 的编程 Agent。需要 Claude 订阅（Pro、Max、Team 等）或 Anthropic API 密钥。",
     "claudeDetect": "Kraki 会在终端中查找 `claude` 命令。",
     "codexBlurb": "OpenAI 的编程 Agent。需要 ChatGPT 订阅或 OpenAI API 密钥。",
     "codexDetect": "Kraki 会在终端中查找 `codex` 命令。",
-    "copilotBlurb": "终端中的 GitHub Copilot。需要 Copilot 订阅。",
+    "copilotBlurb": "终端中的 GitHub Copilot。需要 Copilot 订阅；免费版 Copilot Free 也可以用，但有额度限制。",
     "copilotDetect": "Kraki 会在终端中查找 `copilot` 命令。",
-    "piBlurb": "免费、开放的编程 Agent，支持多家模型提供商和你自己的 API 密钥。",
+    "piBlurb": "免费、开放的编程 Agent。可以用 API 密钥或你已有的订阅连接模型提供商。",
     "piDetect": "Kraki 会在终端中查找 `pi` 命令。",
     "notInstalled": "未安装",
     "couldNotStart": "无法启动。",

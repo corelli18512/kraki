@@ -113,13 +113,13 @@
     "title": "Which Kraki runs your agents"
   },
   "agents": {
-    "claudeBlurb": "Anthropic's coding agent. Needs a Claude plan (Pro or Max) or an Anthropic API key.",
+    "claudeBlurb": "Anthropic's coding agent. Needs a Claude plan (Pro, Max, Team…) or an Anthropic API key.",
     "claudeDetect": "Found as `claude` in a terminal.",
     "codexBlurb": "OpenAI's coding agent. Needs a ChatGPT plan or an OpenAI API key.",
     "codexDetect": "Found as `codex` in a terminal.",
-    "copilotBlurb": "GitHub Copilot in the terminal. Needs a Copilot plan.",
+    "copilotBlurb": "GitHub Copilot in the terminal. Needs a Copilot plan; Copilot Free works, with limits.",
     "copilotDetect": "Found as `copilot` in a terminal.",
-    "piBlurb": "A free, open coding agent that works with many model providers and your own API keys.",
+    "piBlurb": "A free, open coding agent. Connect it to a model provider with an API key or a plan you already have.",
     "piDetect": "Found as `pi` in a terminal.",
     "notInstalled": "Not installed",
     "couldNotStart": "Couldn't start.",

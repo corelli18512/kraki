@@ -2123,12 +2123,12 @@
         }
       }
     },
-    "A free, open coding agent that works with many model providers and your own API keys." : {
+    "A free, open coding agent. Connect it to a model provider with an API key or a plan you already have." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "免费、开放的编程 Agent，支持多家模型提供商和你自己的 API 密钥。"
+            "value" : "免费、开放的编程 Agent。可以用 API 密钥或你已有的订阅连接模型提供商。"
           }
         }
       }
@@ -2173,12 +2173,12 @@
         }
       }
     },
-    "Anthropic's coding agent. Needs a Claude plan (Pro or Max) or an Anthropic API key." : {
+    "Anthropic's coding agent. Needs a Claude plan (Pro, Max, Team…) or an Anthropic API key." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anthropic 的编程 Agent。需要 Claude 订阅（Pro 或 Max）或 Anthropic API 密钥。"
+            "value" : "Anthropic 的编程 Agent。需要 Claude 订阅（Pro、Max、Team 等）或 Anthropic API 密钥。"
           }
         }
       }
@@ -4924,12 +4924,12 @@
         }
       }
     },
-    "GitHub Copilot in the terminal. Needs a Copilot plan." : {
+    "GitHub Copilot in the terminal. Needs a Copilot plan; Copilot Free works, with limits." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "终端中的 GitHub Copilot。需要 Copilot 订阅。"
+            "value" : "终端中的 GitHub Copilot。需要 Copilot 订阅；免费版 Copilot Free 也可以用，但有额度限制。"
           }
         }
       }
