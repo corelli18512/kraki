@@ -133,6 +133,9 @@
     "connectingUnknown": "Connecting to the computer…",
     "thisComputerOffline": "This computer is offline. Pick another one above.",
     "noAgentThisComputer": "No coding agent on this computer",
-    "noAgentThisPc": "No coding agent on this PC"
+    "noAgentThisPc": "No coding agent on this PC",
+    "noModels": "{{agent}} on {{deviceName}} has no model it can use. On that computer, sign in to {{agent}} (or update it), then run kraki agents to check.",
+    "noModelsThisComputer": "{{agent}} on this computer has no model it can use. Sign in to {{agent}} (or update it), then run kraki agents to check.",
+    "noModelsThisPc": "{{agent}} on this PC has no model it can use. Sign in to {{agent}} (or update it), then check this PC's coding agents again."
   }
 }
