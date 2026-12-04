@@ -252,16 +252,19 @@ describe('the agents check child times out for real (K-346)', () => {
       killGraceMs: 200,
       command: { file: process.execPath, args: ['-e', script] },
     });
-    expect(Date.now() - started).toBeLessThan(5_000);
+    // Generous on a loaded CI runner: without the fix this hangs for good.
+    expect(Date.now() - started).toBeLessThan(8_000);
     expect(results).toHaveLength(SETUP_AGENTS.length);
     expect(results.every((r) => r.status === 'error')).toBe(true);
     // The agent CLI the child started is killed with it, not left running.
+    // Process-group kills are asynchronous: give a busy runner up to 5 s.
     const grandchild = Number(readFileSync(pidFile, 'utf8'));
     const alive = () => { try { process.kill(grandchild, 0); return true; } catch { return false; } };
-    for (let i = 0; i < 20 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
-    if (alive()) process.kill(grandchild, 'SIGKILL');
-    expect(alive()).toBe(false);
-  }, 10_000);
+    for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+    const leftRunning = alive();
+    if (leftRunning) process.kill(grandchild, 'SIGKILL');
+    expect(leftRunning).toBe(false);
+  }, 20_000);
 });
 
 import { isOlderVersion } from '../checks.js';

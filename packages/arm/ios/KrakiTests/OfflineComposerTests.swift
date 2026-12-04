@@ -126,9 +126,13 @@ import UIKit
         XCTAssertTrue(drain(until: { app.sessionStore.drafts[self.sid] == "typed second" }))
         XCTAssertTrue(voice.isFinishing(in: sid), "still correcting when Return is pressed")
         field.insertText("\n")
+        // The Return's newline leaves the draft on a later main-queue turn
+        // (after SwiftUI's platform-view update, MessageInputView K-154); a
+        // fixed 0.1 s lost that race on busy CI runners ("typed second\n").
+        XCTAssertTrue(drain(until: { app.sessionStore.drafts[self.sid] == "typed second" }),
+                      "blocked submission retains the draft; got \(String(describing: app.sessionStore.drafts[sid]))")
         drain(0.1)
         XCTAssertTrue(sent.isEmpty, "a keyboard structured response cannot overtake correcting voice")
-        XCTAssertEqual(app.sessionStore.drafts[sid], "typed second", "blocked submission retains the draft")
 
         driver.emit(.final("voice first corrected", rawText: "voice first"))
         drain(until: { sent.count >= 1 })

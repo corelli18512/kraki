@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuiltInBridge, BuiltInState } from './desktop';
 
 vi.mock('./message-db', () => ({
@@ -119,6 +119,14 @@ async function boot() {
 }
 
 describe('Kraki for Windows: the relay refuses the built-in Kraki\'s sign-in', () => {
+  // The first test used to pay the cold transform of the dashboard (boot()
+  // imports it after vi.resetModules()) inside its own 5 s and timed out on a
+  // loaded runner. Transform it once up front, with its own budget; the
+  // module registry is still reset for every test.
+  beforeAll(async () => {
+    await import('../pages/DashboardPage');
+  }, 60_000);
+
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     localStorage.clear();
