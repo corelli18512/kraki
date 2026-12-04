@@ -112,6 +112,16 @@ jobs:
           const file = 'packages/tentacle/package.json';
           const pkg = JSON.parse(readFileSync(file, 'utf8'));
           pkg.dependencies['@kraki/pulse'] = `file:${join(process.env.HOME, `kraki-pulse-${pulse.version}.tgz`)}`;
+          // A real old install links `kraki` the way the release it came from
+          // does. The remote update swaps the package directory and keeps that
+          // link (later releases keep dist/cli.js). This fixture is built from
+          // current source, whose bin (dist/kraki.cjs, #700) the published
+          // release being updated to may not have yet; the link would dangle
+          // there, which no real update path does.
+          const { spawnSync } = await import('node:child_process');
+          const view = spawnSync('npm', ['view', `@kraki/tentacle@${process.env.NEW}`, 'bin', '--json'], { encoding: 'utf8', shell: process.platform === 'win32' });
+          const releasedBin = view.status === 0 && view.stdout.trim() ? JSON.parse(view.stdout).kraki : undefined;
+          if (releasedBin) pkg.bin = { kraki: releasedBin };
           writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
           NODE
               (cd packages/tentacle && pnpm pack --pack-destination "$HOME")
