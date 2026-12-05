@@ -3,11 +3,12 @@ import { diag } from '../../lib/diag';
 import { SettingsAlert } from './SettingsControls';
 import { clearLocalAccountData } from '../../lib/local-account-data';
 import { desktop, setDesktopSignedOut } from '../../lib/desktop';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../../hooks/useStore';
 import { wsClient } from '../../lib/ws-client';
 import { STORAGE_KEY } from '../../lib/transport';
 import { isPushSupported, unsubscribeFromPush } from '../../lib/push';
+import { useAccountAvatar } from '../../lib/account-avatar';
 
 /**
  * GitHub avatar by login from GitHub's avatar CDN. `github.com/<login>.png` is
@@ -52,6 +53,9 @@ export function ProfileBar({ compact = false, menu = false }: { compact?: boolea
   const user = useStore((s) => s.user);
   const [imgError, setImgError] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const avatar = useAccountAvatar(user?.provider === 'github' ? githubAvatarUrl(user.login) : undefined);
+  // A new picture (the kept copy arriving) gets its own chance to load.
+  useEffect(() => setImgError(false), [avatar]);
 
   if (!user) return null;
   if (user.provider === 'open') return null;
@@ -67,9 +71,9 @@ export function ProfileBar({ compact = false, menu = false }: { compact?: boolea
   return (
     <>
       {menu ? <><div className="ksr-menu-divider" role="separator" /><span className="ksb-profile-name">{user.login}</span><button type="button" role="menuitem" onClick={() => setConfirming(true)}><SignOutIcon /> {t('signOut.action')}</button></> : <div className={compact ? 'flex min-w-0 shrink items-center gap-2 px-1.5 py-1' : 'flex shrink-0 items-center gap-3 border-t border-border-primary px-4 py-2.5'}>
-        {isGitHub && !imgError ? (
+        {isGitHub && avatar && !imgError ? (
           <img
-            src={githubAvatarUrl(user.login)}
+            src={avatar}
             alt={user.login}
             className={compact ? 'h-6 w-6 rounded-full' : 'h-7 w-7 rounded-full'}
             onError={() => setImgError(true)}

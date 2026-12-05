@@ -193,6 +193,12 @@ extension AppState {
         if clearRelayURL { clearStoredRelayURL() }
         deviceId = nil
         user = nil
+        // The next account must not see this one's picture.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { AccountAvatarStore.shared.clear() }
+        } else {
+            Task { @MainActor in AccountAvatarStore.shared.clear() }
+        }
         githubClientId = nil
         relayVersion = nil
         voiceCapability = nil
