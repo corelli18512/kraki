@@ -165,6 +165,8 @@
 		26AFEE17709536D3947D11B7 /* SessionCardMetadataRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56FE3464DA3DC8C37A09F34F /* SessionCardMetadataRow.swift */; };
 		26B54BE0E0908B2B4DB4F348 /* SessionPendingPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE07323D3B27AC8EA6814441 /* SessionPendingPreview.swift */; };
 		26EB8AA427A1FAD44EA48D39 /* MacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE814884FDD9A0A46CCCCB69 /* MacApp.swift */; };
+		26F4B20A93F291D266844CC5 /* AccountAvatarStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9962D5ED41541C0AE562EA2A /* AccountAvatarStoreTests.swift */; };
+		27204E34727CD9044FA8C2C0 /* AccountAvatarStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9962D5ED41541C0AE562EA2A /* AccountAvatarStoreTests.swift */; };
 		273AC7E55E10A3A852A3CC59 /* MacSessionSidebarScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D759F3E2A497838800A5DE /* MacSessionSidebarScrollTests.swift */; };
 		2743BB240168623A20B1F4F5 /* build-info.json in Resources */ = {isa = PBXBuildFile; fileRef = 8F1EC8179990228C1AA0C396 /* build-info.json */; };
 		2763E00AC69C460AF2CB5B38 /* AppState+Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 878E7F3EA2BD2E72EFA07B3E /* AppState+Lifecycle.swift */; };
@@ -1363,6 +1365,7 @@
 		98655B716D8E8ACCED51667C /* MacSessionInfoRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSessionInfoRulesTests.swift; sourceTree = "<group>"; };
 		988E1FEDE27DA558F60F7A66 /* UsagePeekView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsagePeekView.swift; sourceTree = "<group>"; };
 		98DCFE83552E9C0CD7A9240F /* BubbleImageReuseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BubbleImageReuseTests.swift; sourceTree = "<group>"; };
+		9962D5ED41541C0AE562EA2A /* AccountAvatarStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountAvatarStoreTests.swift; sourceTree = "<group>"; };
 		9A2030EF7E8AC3EDB4C44333 /* ToolTimerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolTimerViews.swift; sourceTree = "<group>"; };
 		9B234FBE8A9D137CCC00DC08 /* MacComposerInputRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacComposerInputRegressionTests.swift; sourceTree = "<group>"; };
 		9BC0634BC9C0F5245E97C899 /* Kraki.Diagnostics.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Kraki.Diagnostics.entitlements; sourceTree = "<group>"; };
@@ -2419,6 +2422,7 @@
 			children = (
 				8E234CC2FDD61FF012839232 /* AccessibilityAnnouncerTests.swift */,
 				60BBA52FC7091312A4F35E97 /* AccessibilityTreeSupport.swift */,
+				9962D5ED41541C0AE562EA2A /* AccountAvatarStoreTests.swift */,
 				7EDC4E7B0132390BF839CB68 /* AccountDeletionTests.swift */,
 				DA8DDBBEC8D134271E56AF6F /* AccountSwitchDataTests.swift */,
 				7CFCF311D6C3822D9EBFB9AE /* AccountUsageClockSkewTests.swift */,
@@ -2978,6 +2982,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9B2FB3C51352D224F346052B /* AccountAccessBannerTests.swift in Sources */,
+				27204E34727CD9044FA8C2C0 /* AccountAvatarStoreTests.swift in Sources */,
 				06ED5E899A818F0BCAC663A2 /* AccountSwitchDataTests.swift in Sources */,
 				AE121F727A9D55311683C105 /* AccountUsageTests.swift in Sources */,
 				FD397069CD369BF4E1C49F6F /* AppLanguageTests.swift in Sources */,
@@ -3117,6 +3122,7 @@
 			files = (
 				7DE490ECA3FAA15B0BE126BF /* AccessibilityAnnouncerTests.swift in Sources */,
 				0E3F16B2F5C98CE60A137466 /* AccessibilityTreeSupport.swift in Sources */,
+				26F4B20A93F291D266844CC5 /* AccountAvatarStoreTests.swift in Sources */,
 				0945E8C2A9E0BCE6F37BD466 /* AccountDeletionTests.swift in Sources */,
 				EC753ECDFADDD7A13244359D /* AccountSwitchDataTests.swift in Sources */,
 				F4C072C64DE25506F74FC91E /* AccountUsageClockSkewTests.swift in Sources */,

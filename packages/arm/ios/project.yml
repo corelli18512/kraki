@@ -277,6 +277,7 @@ targets:
     sources:
       - path: KrakiMacTests
       - path: KrakiTests/SubagentStepsTests.swift
+      - path: KrakiTests/AccountAvatarStoreTests.swift
       - path: KrakiTests/ToolTimerTests.swift
       - path: KrakiTests/LiveTraceTargetTests.swift
       - path: KrakiTests/NativeSessionPreviewGlyphTests.swift
