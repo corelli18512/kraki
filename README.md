@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="./logo.png" alt="Kraki" width="140">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./logo-dark.png">
+    <img src="./logo.png" alt="Kraki" width="128">
+  </picture>
 </p>
 
 <h1 align="center">Kraki</h1>
@@ -106,9 +109,11 @@ Tentacle buffers messages and handles replay on reconnect so sessions recover cl
 
 ## Security at a glance
 
-Kraki is always end-to-end encrypted. The relay sees pulse frame headers, envelope type, destination device ID, sender device ID, and payload size. Everything else — message content, session IDs, tool names, user input — is inside the encrypted payload.
+Conversations are end-to-end encrypted (AES-256-GCM), and only your own devices hold the keys. The relay sees pulse frame headers, envelope type, destination device ID, sender device ID, and payload size. Everything else — message content, session IDs, tool names, user input — is inside the encrypted payload.
 
-The relay stores only a users table and a devices table. No messages, no sessions, no content.
+The relay keeps no messages, sessions or conversation content. It stores your account and devices, push notification tokens, usage counts, and the Custom Words you add for voice input (readable, not end-to-end encrypted).
+
+Two features are not end-to-end encrypted. **Voice input** sends your recording to a cloud speech service, and the transcript to a correction model with your Custom Words and, unless you turn it off, a few terms from the conversation. **Performance diagnostics** are on by default and contain no message text. You can turn off the conversation terms and the diagnostics in Settings.
 
 For the full security model, see [`docs/security.md`](./docs/security.md).
 
