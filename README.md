@@ -109,11 +109,11 @@ Tentacle buffers messages and handles replay on reconnect so sessions recover cl
 
 ## Security at a glance
 
-Conversations are end-to-end encrypted (AES-256-GCM), and only your own devices hold the keys. The relay sees pulse frame headers, envelope type, destination device ID, sender device ID, and payload size. Everything else — message content, session IDs, tool names, user input — is inside the encrypted payload.
+Conversations are end-to-end encrypted (AES-256-GCM); each device's private keys stay on that device. The relay sees routing information: envelope type, sender and destination device IDs, payload size, delivery and ordering details, and, for status updates, which session they belong to. Message content, tool names and user input stay inside the encrypted payload.
 
-The relay keeps no messages, sessions or conversation content. It stores your account and devices, push notification tokens, usage counts, and the Custom Words you add for voice input (readable, not end-to-end encrypted).
+The relay keeps no readable messages or conversation history. It holds encrypted messages only until an offline device collects them. It stores your account (GitHub username, and email if GitHub provides it), your devices and their names, push notification tokens, usage counts, and the Custom Words you add for voice input (readable, not end-to-end encrypted). Like any server, it sees your IP address and keeps operational logs.
 
-Two features are not end-to-end encrypted. **Voice input** sends your recording to a cloud speech service, and the transcript to a correction model with your Custom Words and, unless you turn it off, a few terms from the conversation. **Performance diagnostics** are on by default and contain no message text. You can turn off the conversation terms and the diagnostics in Settings.
+Two features are not end-to-end encrypted. **Voice input** sends your recording and Custom Words to a cloud speech service, and the transcript to a correction model with your Custom Words and, unless you turn it off, the conversation's title, agent, model and a few terms from recent messages. **Performance diagnostics** in the Mac, iPhone and Windows apps are on by default; they contain no message text but are linked to your account. You can turn off the conversation context and the diagnostics in Settings.
 
 For the full security model, see [`docs/security.md`](./docs/security.md).
 
