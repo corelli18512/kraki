@@ -109,7 +109,7 @@ Tentacle buffers messages and handles replay on reconnect so sessions recover cl
 
 ## Security at a glance
 
-Conversations are end-to-end encrypted (AES-256-GCM); each device's private keys stay on that device. The relay sees routing information: envelope type, sender and destination device IDs, payload size, delivery and ordering details, and, for status updates, which session they belong to. Message content, tool names and user input stay inside the encrypted payload.
+Conversations are end-to-end encrypted (AES-256-GCM); each device's private keys stay on that device. The relay sees routing information: envelope type, sender and destination device IDs, payload size, delivery and ordering details, and, for status updates, an opaque key that shows which updates replace each other. Message content, session IDs, tool names and user input stay inside the encrypted payload. (Computers on CLI 0.39.2, Kraki for Mac 0.2.96, Kraki for Windows 0.1.15 or earlier send the session ID of status updates in that key.)
 
 The relay keeps no readable messages or conversation history. It holds encrypted messages only until an offline device collects them. It stores your account (GitHub username, and email if GitHub provides it), your devices and their names, push notification tokens, usage counts, and the Custom Words you add for voice input (readable, not end-to-end encrypted). Like any server, it sees your IP address and keeps operational logs.
 
