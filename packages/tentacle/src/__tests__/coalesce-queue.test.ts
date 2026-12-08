@@ -9,8 +9,9 @@
  *   - `card_action` is keyed by sessionId (its payload has no cardId).
  */
 
-import { describe, it, expect } from 'vitest';
-import { coalesceKeyFor } from '../relay-client.js';
+import { describe, it, expect, vi } from 'vitest';
+import { coalesceKeyFor, RelayClient } from '../relay-client.js';
+import { wireCoalesceKey } from '../relay/shared.js';
 import type { ProducerMessage } from '@kraki/protocol';
 
 /** Mirror of RelayClient.queuePending's dedup, so we can assert the queue
@@ -95,5 +96,41 @@ describe('queue dedup: same-key sends collapse to the latest', () => {
       { type: 'card_action', sessionId: 'a' },
     ]);
     expect(q).toHaveLength(2); // one per session
+  });
+});
+
+describe('wireCoalesceKey: the relay sees an opaque key', () => {
+  it('maps the same key to the same token and different keys to different tokens', () => {
+    const a = wireCoalesceKey('card_action:sess-a');
+    expect(a).toBe(wireCoalesceKey('card_action:sess-a'));
+    expect(a).not.toBe(wireCoalesceKey('card_action:sess-b'));
+    expect(a).not.toBe(wireCoalesceKey('compacting:sess-a'));
+    expect(a).not.toBe(wireCoalesceKey('card_action:sess-a:trusted'));
+  });
+
+  it('hides the session ID and the message type, and fits the 255-byte wire limit', () => {
+    const token = wireCoalesceKey('card_action:sess-0123456789abcdef')!;
+    expect(token).not.toContain('sess');
+    expect(token).not.toContain('card_action');
+    expect(token).toMatch(/^h[A-Za-z0-9_-]{22}$/);
+    expect(Buffer.byteLength(token)).toBeLessThanOrEqual(255);
+  });
+
+  it('leaves unkeyed messages unkeyed', () => {
+    expect(wireCoalesceKey(undefined)).toBeUndefined();
+  });
+
+  it('is what sendPayload hands to pulse for the relay', () => {
+    const send = vi.fn();
+    const fake = { localLink: null, appFeatures: new Map(), pulse: { send } };
+    const sendPayload = (RelayClient.prototype as unknown as {
+      sendPayload(this: unknown, payloadJson: string, target: string | string[], durable: boolean, coalesceKey: string | undefined, stream: number): void;
+    }).sendPayload;
+    sendPayload.call(fake, '{"v":2}', ['app-1', 'app-2'], false, 'card_action:sess-a', 0);
+    sendPayload.call(fake, '{"v":2}', 'app-1', false, undefined, 0);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0][3]).toBe(wireCoalesceKey('card_action:sess-a'));
+    expect(String(send.mock.calls[0][3])).not.toContain('sess-a');
+    expect(send.mock.calls[1][3]).toBeUndefined();
   });
 });

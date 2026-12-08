@@ -1,5 +1,6 @@
 /** Shared by RelayClient and its modules: options, loggers, error wording, coalescing and redirect rules. */
 
+import { createHmac, randomBytes } from 'node:crypto';
 import type { ProducerMessage, DeviceInfo, AuthMethod } from '@kraki/protocol';
 import { createLogger } from '../logger.js';
 
@@ -115,6 +116,27 @@ export function coalesceKeyFor(msg: Partial<ProducerMessage>): string | undefine
     return `compacting:${msg.sessionId}`;
   }
   return undefined;
+}
+
+/** Per-process secret for {@link wireCoalesceKey}. */
+const WIRE_COALESCE_SECRET = randomBytes(32);
+
+/**
+ * The coalesce key as it goes on the wire to the relay. The key sits in the
+ * plaintext pulse frame header, which the relay reads to supersede outdated
+ * updates; `coalesceKeyFor` keys contain the message type and the session ID.
+ * The relay only compares keys, so it gets an HMAC instead: the same key maps
+ * to the same token for the life of this process, and the relay learns
+ * neither the session ID nor the message type.
+ *
+ * The secret is per process. After a restart, an update the relay is still
+ * holding for an offline app under the old token is not superseded, so that
+ * app can get one older status update before the current one. Pulse delivers
+ * them in order, so the current one still wins.
+ */
+export function wireCoalesceKey(key: string | undefined): string | undefined {
+  if (key === undefined) return undefined;
+  return `h${createHmac('sha256', WIRE_COALESCE_SECRET).update(key).digest('base64url').slice(0, 22)}`;
 }
 
 /** Shared with the web app (protocol `control-messages.ts`). */

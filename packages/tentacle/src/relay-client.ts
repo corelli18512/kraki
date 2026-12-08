@@ -37,7 +37,7 @@ import { dispatchPushPreview } from './relay/push-preview.js';
 import { latestOpenAttention, restorePendingHumanActions } from './relay/questions.js';
 import { initEventsWatcher, maybeAutoArchive } from './relay/session-commands.js';
 import { resumeDisconnectedSessions } from './relay/session-resume.js';
-import { logger, traceLog, type RelayClientOptions, DEFAULT_AUTO_ARCHIVE_DAYS, type RelayClientState, coalesceKeyFor, isAcceptableRegionRedirect, isHeadAuthNonce } from './relay/shared.js';
+import { logger, traceLog, type RelayClientOptions, DEFAULT_AUTO_ARCHIVE_DAYS, type RelayClientState, coalesceKeyFor, wireCoalesceKey, isAcceptableRegionRedirect, isHeadAuthNonce } from './relay/shared.js';
 export { SessionResumeError, type RelayClientOptions, DEFAULT_AUTO_ARCHIVE_DAYS, type RelayClientState, coalesceKeyFor, isAcceptableRegionRedirect } from './relay/shared.js';
 
 type LocalLinkStatsSnapshot = ReturnType<LocalLinkServer['getStats']> & { head: { frames: number; bytes: number; framesToLinkedApps: number } };
@@ -1487,7 +1487,8 @@ export class RelayClient {
       logger.warn({ bytes, targets: whole, fragmentsSupported: false }, 'Payload too large to send whole through the relay; not sent to these apps');
       whole = [];
     }
-    if (whole.length > 0) this.pulse.send(payloadJson, shape(whole), durable, coalesceKey, stream);
+    // The relay reads the coalesce key in the frame header: send it opaque.
+    if (whole.length > 0) this.pulse.send(payloadJson, shape(whole), durable, wireCoalesceKey(coalesceKey), stream);
     if (!parts) return;
     if (bytes > RelayClient.MAX_FRAGMENTED_PAYLOAD_BYTES) {
       logger.warn({ bytes, targets: fragmenting, fragmentsSupported: true }, 'Payload larger than an app reassembles; not sent to these apps');

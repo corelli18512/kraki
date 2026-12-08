@@ -31,6 +31,7 @@ For end-to-end encrypted conversation payloads, the relay sees routing metadata:
 | `to` device ID (unicast only) | Needed to route to the right connection |
 | Sender device ID (from connection) | Needed to identify origin |
 | Blob size | The relay forwards payloads, so size is visible |
+| Pulse frame header: transport sequence and ack numbers, stream, durable flag, and for status updates a coalesce key | Needed for reliable, ordered delivery, and to keep only the latest status update for a device that is offline. The coalesce key is an HMAC with a secret the relay doesn't have: it shows which updates replace each other, not the session or the message type. Older computers (CLI 0.39.2, Kraki for Mac 0.2.96, Kraki for Windows 0.1.15 and earlier) sent `card_action:<session ID>` or `compacting:<session ID>` here in readable form |
 
 Within those encrypted conversation payloads, the following are **not** visible to the relay:
 
@@ -38,7 +39,7 @@ Within those encrypted conversation payloads, the following are **not** visible 
 - Session IDs
 - Tool names and agent output
 - User input and approval decisions
-- Sequence numbers (assigned by tentacle, inside the encrypted payload)
+- Kraki's message sequence numbers (assigned by tentacle, inside the encrypted payload; the transport's own frame numbers above are visible)
 
 The relay is an encrypted forwarder and cannot inspect payloads. See "How devices learn each other's keys" for what it could still attempt and how the apps detect it.
 
@@ -162,7 +163,7 @@ That behavior is a normal consequence of per-device encryption.
 | Can the relay change a message in transit? | No — authenticated encryption detects it |
 | Can the relay forge a new command? | Not as plaintext. A compromised relay could still encrypt a command to your computer's public key; per-device signatures (E2E v2) are planned to close this |
 | Can the relay see routing metadata? | Yes — envelope type, device IDs, payload size |
-| Can the relay see session IDs, message types, or content? | No — all inside encrypted payload |
+| Can the relay see session IDs, message types, or content? | No — all inside encrypted payload (older computers also sent the session ID of status updates in the frame header; see "What the relay sees") |
 | Do endpoints see plaintext? | Yes |
 | Does the relay store readable conversation messages? | No; account preferences such as Custom Words are a separate, readable data category |
 | Is self-hosting still useful? | Yes, for operational control and latency |
