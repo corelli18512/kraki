@@ -1,7 +1,7 @@
 /**
  * Layer A — tentacle-side coalescing of the offline E2E queue (pulse §12
  * mirror). Verifies the `coalesceKeyFor` mapping (the single source of truth for
- * both the app-layer `pendingE2eQueue` dedup and the pulse `coalesceKey`) and
+ * the pulse `coalesceKey`; the relay gets it through `wireCoalesceKey`) and
  * the last-one-wins dedup semantics it drives.
  *
  * Regression guard for two review findings:
@@ -132,5 +132,39 @@ describe('wireCoalesceKey: the relay sees an opaque key', () => {
     expect(send.mock.calls[0][3]).toBe(wireCoalesceKey('card_action:sess-a'));
     expect(String(send.mock.calls[0][3])).not.toContain('sess-a');
     expect(send.mock.calls[1][3]).toBeUndefined();
+  });
+
+  it('adds the multicast slice suffix before hashing', () => {
+    const send = vi.fn();
+    const sendPayload = (RelayClient.prototype as unknown as {
+      sendPayload(this: unknown, payloadJson: string, target: string | string[], durable: boolean, coalesceKey: string | undefined, stream: number): void;
+    }).sendPayload;
+    // Each slice goes back through sendPayload with its suffixed key.
+    const fake = { localLink: null, appFeatures: new Map(), pulse: { send }, sendPayload };
+    const limit = (RelayClient as unknown as { MULTICAST_TARGET_LIMIT: number }).MULTICAST_TARGET_LIMIT;
+    const targets = Array.from({ length: limit + 1 }, (_, i) => `app-${i}`);
+    sendPayload.call(fake, '{"v":2}', targets, false, 'card_action:sess-a', 0);
+    expect(send.mock.calls.map((call) => call[3])).toEqual([
+      wireCoalesceKey('card_action:sess-a'),
+      wireCoalesceKey('card_action:sess-a:1'),
+    ]);
+  });
+
+  it('keeps the readable key on the same-machine link, which never reaches the relay', () => {
+    const send = vi.fn();
+    const linkSend = vi.fn();
+    const fake = {
+      localLink: { has: (id: string) => id === 'local-app', send: linkSend },
+      appFeatures: new Map(),
+      pulse: { send },
+    };
+    const sendPayload = (RelayClient.prototype as unknown as {
+      sendPayload(this: unknown, payloadJson: string, target: string | string[], durable: boolean, coalesceKey: string | undefined, stream: number): void;
+    }).sendPayload;
+    sendPayload.call(fake, '{"v":2}', ['local-app', 'remote-app'], false, 'card_action:sess-a', 0);
+    expect(linkSend).toHaveBeenCalledWith('local-app', '{"v":2}', false, 'card_action:sess-a', 0);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][1]).toEqual(['remote-app']);
+    expect(send.mock.calls[0][3]).toBe(wireCoalesceKey('card_action:sess-a'));
   });
 });

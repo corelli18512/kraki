@@ -31,7 +31,7 @@ For end-to-end encrypted conversation payloads, the relay sees routing metadata:
 | `to` device ID (unicast only) | Needed to route to the right connection |
 | Sender device ID (from connection) | Needed to identify origin |
 | Blob size | The relay forwards payloads, so size is visible |
-| Pulse frame header: transport sequence and ack numbers, stream, durable flag, and for status updates a coalesce key | Needed for reliable, ordered delivery, and to keep only the latest status update for a device that is offline. The coalesce key is an HMAC with a secret the relay doesn't have: it shows which updates replace each other, not the session or the message type. Older computers (CLI 0.39.2, Kraki for Mac 0.2.96, Kraki for Windows 0.1.15 and earlier) sent `card_action:<session ID>` or `compacting:<session ID>` here in readable form |
+| Pulse frame headers: transport sequence and ack numbers, stream, durable flag; in HELLO/RESET frames the stream epoch (device ID and when the process started) and retention settings; for status updates a coalesce key | Needed for reliable, ordered delivery, and to keep only the latest status update for a device that is offline. The coalesce key is an HMAC with a secret the relay doesn't have: it shows which updates replace each other, not the session or the message type. Older computers (CLI 0.39.2, Kraki for Mac 0.2.96, Kraki for Windows 0.1.15 and earlier) sent `card_action:<session ID>` or `compacting:<session ID>` here in readable form |
 
 Within those encrypted conversation payloads, the following are **not** visible to the relay:
 
